@@ -44,9 +44,9 @@ and adds that directory to your `PATH` ([scripts/README.md](../scripts/README.md
 | `shipwick server status` | Is the agent reachable, what does it run on, how full is its disk, which token and role am I using, how the agent reaches Docker (behind the socket proxy, or holding the socket itself), which alerts are active, and whether a newer release exists (the agent asks GitHub once a day) |
 | `shipwick server install <user@host>` | Install or upgrade the server over SSH, from here: Docker when it is missing, then the installer with `--agent-domain` and `--dashboard-domain`; saves the token as a context (`--name` names it; default: the hostname), probes ports 80 and 443 from here and names the provider's firewall when they are silent, prints the DNS records to create and how to sign in to the dashboard. `--version` picks a release. When ssh fails, says what the failure means: a key the server does not know (and which key was offered), a host key that changed, a refused or silent port |
 | `shipwick server configure <user@host> KEY=value…` | Change the agent's settings in `/opt/shipwick/.env` over SSH: each `KEY=value` sets or replaces its line, `KEY=` or `--unset KEY` removes it; then `docker compose up -d` runs there and the agent is waited for. Names must be the agent's settings and values pass the installer's checks; values travel as data on the script's standard input, are never printed, and the file keeps its mode. Ends with what changed, by name |
-| `shipwick server bundle` | Make one file that installs or upgrades a server with no connection: the release's compose file, installer and checksums, the `shipwick` binary and the three images for `--arch amd64` or `arm64`. `--version` picks a release, `-o` the file. The archive of images is checked against the digests the release published (0.7.0 and later) before the bundle is written, and the release's signature is verified when `cosign` is on this machine (a release from 0.8.0 on without one is refused) and carried in the bundle; `--no-pull` takes the images this machine has, unchecked. Needs Docker here; on the server, unpack it and run its `install.sh` |
+| `shipwick server bundle` | Make one file that installs or upgrades a server with no connection: the release's compose file, installer and checksums, the `shipwick` binary and the images the compose file names, for `--arch amd64` or `arm64`. `--version` picks a release, `-o` the file. The archive of images is checked against the digests the release published (0.7.0 and later) before the bundle is written, and the release's signature is verified when `cosign` is on this machine (a release from 0.8.0 on without one is refused) and carried in the bundle; `--no-pull` takes the images this machine has, unchecked. Needs Docker here; on the server, unpack it and run its `install.sh` |
 | `shipwick server rotate-key` | Replace the key the server encrypts env values, secrets, registry passwords, certificate keys and the secret values deployments referred to with; the running agent re-encrypts everything and nothing restarts. With the key in `SHIPWICK_ENCRYPTION_KEY`, prints the new key once for you to put there |
-| `shipwick doctor` | One screen: CLI and agent versions against the latest release, token, Docker and the limits it does not enforce, a hint when the agent holds the Docker socket itself, the proxy, whether it is Shipwick's image and whether it is on all of its networks, whether application containers can reach the API, the running applications without a memory limit, a server without swap or near the kernel's table of neighbours, ports 80 and 443, the server's active alerts, and for every domain whether DNS points at the server — or at Cloudflare's proxy, which is in order when the agent has a Cloudflare token — and `https://` answers, without sending visitors round in a redirect loop; then why a certificate did not come, in the proxy's words, and what the agent found out about its Cloudflare token (checked again with an `admin` token, at most once a minute). Exits non-zero when something is broken |
+| `shipwick doctor` | One screen: CLI and agent versions against the latest release, token, Docker and the limits it does not enforce, a hint when the agent holds the Docker socket itself, the proxy, whether it is Shipwick's image and whether it is on all of its networks, whether application containers can reach the API, the running applications without a memory limit, a server without swap or near the kernel's table of neighbours, ports 80 and 443, the server's active alerts, whether the agent's own state is backed up, certificates of yours that run out, and for every domain whether DNS points at the server — or at Cloudflare's proxy, which is in order when the agent has a Cloudflare token — and `https://` answers, without sending visitors round in a redirect loop; then why a certificate did not come, in the proxy's words, and what the agent found out about its Cloudflare token (checked again with an `admin` token, at most once a minute). Exits non-zero when something is broken |
 | `shipwick open [app]` | Open `https://<domain>` in the browser; `--dashboard`, or no application and no `deploy.yaml` here, opens the server's dashboard |
 | `shipwick login` | Save the agent URL and token; `--context <name>` saves them under that name and makes it current; `--no-check` saves without asking the agent; `--token-stdin` reads the token from standard input, for a script |
 | `shipwick context ls\|use\|rm\|current` | List the saved servers (`*` marks the current one), switch, forget one (`--yes` skips the question), print the current name |
@@ -77,8 +77,9 @@ Commands taking `[app]` default to the application named in `./deploy.yaml`
 only the long form `--file`). Without a `deploy.yaml`, a `shipwick.yaml` that
 describes one application names it; one that describes several makes the
 command list them and show itself with a name (`shipwick status api`).
-`delete` is the deliberate exception: it always wants the name spelled out. So is
-`traffic`, the other way round: without a name it lists every application.
+`delete` deliberately takes no default: it always wants the name spelled out.
+Without a name, `traffic` lists every application and `backups adopt` looks at
+everything the server holds.
 
 ## Connecting to the agent
 
@@ -138,10 +139,11 @@ tunnel; the handbook's *Reach the API without a hostname* has the ways in.
 
 Values that must not be in the file are written as `${NAME}` and filled in
 from the environment or `--env-file` before the file is sent. An `env` value
-or a `proxy.basic_auth` password whose name is set nowhere here is left to the server, which fills it in from
-the secrets stored with `shipwick secret set`; `validate` lists those, and a
-name the server does not have either stops the deployment. Anywhere else —
-an image tag — an unset name stops it here.
+or a `proxy.basic_auth` password whose name is set nowhere here is left to the
+server, which fills it in from the secrets stored with `shipwick secret set`;
+`validate` lists those, and a name the server does not have either stops the
+deployment. Anywhere else, such as in an image tag, an unset name stops it
+here.
 
 Several applications in one `shipwick.yaml` — an `apps` list of complete
 `deploy.yaml` entries; `after: [postgres]` on one makes it wait for another —

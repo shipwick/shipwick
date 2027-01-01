@@ -1,10 +1,10 @@
 # Security policy
 
 Shipwick's agent drives Docker, and whoever drives Docker is root on the
-server. The agent reaches the daemon through a filtered socket that refuses
-what the agent never asks for, but a request to create a container passes, so
-an admin token is root on the server all the same. We treat security reports
-accordingly.
+server. As the installer sets it up, the agent reaches the daemon through a
+filtered socket that refuses what the agent never asks for, but a request to
+create a container passes, so an admin token is root on the server all the
+same. We treat security reports accordingly.
 
 ## Reporting a vulnerability
 

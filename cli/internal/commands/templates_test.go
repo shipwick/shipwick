@@ -138,7 +138,7 @@ func TestDockerfileTemplateDetails(t *testing.T) {
 
 	contains("nuxt", "COPY package.json package-lock.json ./\nRUN npm ci\n", "COPY --from=build /src/.output ./.output", `CMD ["node", ".output/server/index.mjs"]`, "PORT=3000")
 	lacks("nuxt", "corepack")
-	contains("nuxt pnpm", "RUN corepack enable\nCOPY package.json pnpm-lock.yaml ./\nRUN pnpm install --frozen-lockfile\n", "RUN pnpm run build")
+	contains("nuxt pnpm", "RUN npm install -g corepack && corepack enable\nCOPY package.json pnpm-lock.yaml ./\nRUN pnpm install --frozen-lockfile\n", "RUN pnpm run build")
 	contains("next standalone", "/src/.next/standalone ./", "/src/.next/static ./.next/static", "/src/public ./public", `CMD ["node", "server.js"]`)
 	lacks("next standalone", "next.config", "--omit=dev")
 	contains("next", "RUN npm ci --omit=dev", "/src/.next ./.next", "/src/next.config.ts ./", `CMD ["node_modules/.bin/next", "start"]`)
@@ -150,7 +150,7 @@ func TestDockerfileTemplateDetails(t *testing.T) {
 	lacks("dotnet web", "useradd")
 	contains("dotnet worker on .NET 6", "runtime:6.0", "RUN useradd --uid 1654 --user-group --no-create-home app\nUSER app")
 	lacks("dotnet worker on .NET 6", "ASPNETCORE_URLS", "EXPOSE")
-	contains("go", "golang:1.27-alpine", "COPY go.mod go.sum ./", "ENV CGO_ENABLED=0", "-o /out/app ./cmd/api", "distroless/static-debian12:nonroot")
+	contains("go", "golang:1.27-alpine", "COPY go.mod go.sum ./", "ENV CGO_ENABLED=0", "-o /out/app ./cmd/api", "distroless/static-debian13:nonroot")
 	contains("go without go.sum", "COPY go.mod ./\n", "-o /out/app .\n")
 	contains("python requirements", "python:3.12-slim", "COPY requirements.txt ./\nRUN pip install --no-cache-dir -r requirements.txt", "RUN useradd --create-home app\nUSER app", `CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]`)
 	contains("python pyproject", "python:3.13-slim", "RUN pip install --no-cache-dir .\n")

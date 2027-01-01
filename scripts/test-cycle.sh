@@ -59,10 +59,10 @@ served https://hello.localhost/ Hostname
 contains "2/2" shipwick status web
 
 step "roll out another image, then roll back"
-shipwick redeploy web --image traefik/whoami:v1.10
-contains "v1.10" shipwick status web
-shipwick rollback web
+shipwick redeploy web --image traefik/whoami:v1.11
 contains "v1.11" shipwick status web
+shipwick rollback web
+contains "v1.12" shipwick status web
 served https://hello.localhost/ Hostname
 contains "Starting up" shipwick logs web
 

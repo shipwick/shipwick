@@ -57,33 +57,19 @@ app/
                     pasted), deployments/, logs/, servers.vue and
                     servers/ (the server's page and its tabs), volumes/, certificates/,
                     settings/ (secrets, registries, access), login
-  components/       hand-rolled UI: UiButton, UiDialog (native <dialog>), UiTabs, UiTooltip, StatusBadge, FindingList, LiveAnnouncer,
-                    Sparkline and MetricsHistoryChart (SVG), LogViewer, DeploymentProgressPanel,
-                    VolumesPanel, JobsSection, dialogs (deploy, rollback, delete, restore,
-                    run, run command), …
-  composables/      useAgent (fetch wrapper), usePolling, useLogStream, useLiveMetrics,
-                    useMetricsHistory, useDeploymentProgress, useSession (the servers, the
-                    sign-ins, the one this tab is on), useTheme, useNow, useServerInfo
-                    (+ useAccess: the token's role and its applications), useApplication
-                    (what the application page shares with its tabs), useAnnounce (what a
-                    screen reader is told), useFocusTrap, useRovingFocus, useFocusWhenShown,
-                    useTooltip, useTraffic, useStandbyWaiting
+  components/       hand-rolled UI: the Ui* primitives (UiDialog is a native <dialog>), charts
+                    in SVG, panels, dialogs
+  composables/      state and timers: among them useAgent (fetch wrapper), usePolling,
+                    useSession (the servers, the sign-ins, the one this tab is on),
+                    useServerInfo (+ useAccess: the token's role and its applications),
+                    useApplication (what the application page shares with its tabs),
+                    useAnnounce (what a screen reader is told)
   middleware/       auth.global (which server an address is about, and whether it is signed
                     in), moved.global (addresses that moved)
   plugins/          server-links.client (with several servers, every link names its server),
                     focus.client (where the focus goes when its control is removed)
-  utils/            pure logic, unit-tested: format, ndjson, status, deploymentProgress,
-                    deployments, spec, metricsHistory, roles, jobs, agentError, redirect,
-                    secrets, volumes, navigation (groups, moved addresses), tabs, diagnosis
-                    (what is wrong with an application), overview (the verdict), marks
-                    (alerts and certificates in a list), access (limited and expiring
-                    tokens, rules, the audit trail), servers (several servers),
-                    deployDocument (a pasted deploy.yaml), network, limits (what Docker does
-                    not enforce), focus (roving focus, the
-                    focus trap), announce (what is news for a screen reader), tooltip (when
-                    one shows, where it goes, a button that is off for a reason), alerts,
-                    backups, certificates, cloudflare, logArchive, logResume, logs, probe,
-                    registries, traffic, transfer, updates, wiring
+  utils/            pure logic, unit-tested, one file per subject, most opening with
+                    a comment that says what it decides
   types/api.ts      wire types, mirroring pkg/api/types.go and pkg/spec/spec.go
   assets/css/       design tokens (light/dark), Tailwind v4 theme
 server/
@@ -185,10 +171,11 @@ internet access and makes no request to any third party.
   and `403 TOKEN_LIMITED` is shown with the agent's sentence. `expires_at`
   within fourteen days is a warning in the sidebar; `401 TOKEN_EXPIRED`,
   `SESSION_EXPIRED` and `SESSION_ENDED` return to the sign-in page with the
-  reason instead of "rejected". The Access page (tokens) appears for admins, and an application's page says in words when the token can change nothing. A `403 FORBIDDEN` is rendered
-  from its `details` ("This token has the read role; deploying needs deploy or
-  admin"). An agent from before roles omits `token` and is treated as one
-  admin token.
+  reason instead of "rejected". The Access page (tokens) appears for admins,
+  and an application's page says in words when the token can change nothing.
+  A `403 FORBIDDEN` is rendered from its `details` ("This token has the read
+  role; deploying needs deploy or admin"). An agent from before roles omits
+  `token` and is treated as one admin token.
 - **Volumes.** A backup is a plain link to the archive endpoint through the
   proxy (`download` attribute), so the browser saves it under the agent's
   filename. A restore is offered only while the application is stopped,
@@ -419,8 +406,9 @@ internet access and makes no request to any third party.
   the answer (forwarded by the server-side proxy) means only the line at that
   instant is sent again, and that one is dropped; without the header the
   agent is older and sent its tail, which is skipped for a moment as before
-  (`utils/logResume.ts`). `containers` is today's clean end. Once a heartbeat
-  has been heard, 45 seconds without a line or a heartbeat marks the stream
+  (`utils/logResume.ts`). `containers` is the clean end: what was followed
+  was stopped or replaced, so there is nothing to take up; the viewer opens a
+  new stream once, for what runs now. Once a heartbeat has been heard, 45 seconds without a line or a heartbeat marks the stream
   stale in the status line; before one, a quiet stream is only quiet.
 - **The editor says what it masks.** A handed-out value changed in the
   configuration editor is masked by the agent from that deployment on; the
@@ -574,8 +562,10 @@ With `SHIPWICK_AGENTS` the dashboard shows each listed server, one at a time:
 
 ## Development
 
-Requirements: Node 22+ (24 recommended) with corepack, which fetches the Yarn
-that `package.json` pins (`corepack enable` once).
+Requirements: Node, at least the version under `engines` in `package.json`; the
+one in the `Dockerfile` is what CI and the image use. And corepack, which
+fetches the Yarn that `package.json` pins
+(`npm install -g corepack && corepack enable` once).
 
 ```bash
 cd dashboard
@@ -597,13 +587,12 @@ and sign in with `dev-token-do-not-use-in-production`.
 `mock/agent.mjs` implements the API of [docs/api.md](../docs/api.md) in memory,
 so the UI can be developed without Docker. It answers with the agent's error
 codes, rejects unknown JSON fields as the agent does, and uses the agent's own
-step wording. `POST …/deploy` takes the deploy.yaml as JSON only (the agent
-accepts JSON too; the mock has no YAML parser), validates hostnames, ports
-and the health block, and refuses a hostname or server port another
-application holds with the agent's `INVALID_CONFIG` shape (`aliases[1]`,
-`publish[0].host`). It also serves tokens, roles, volumes and their archives,
-the metrics history, and jobs (`GET …/jobs` with the next firing computed from
-the cron expression in UTC, `GET …/runs`, `GET …/runs/:id` with output, both
+step wording. `POST …/deploy` takes the deploy.yaml as YAML or JSON, validates
+hostnames, ports and the health block, and refuses a hostname or server port
+another application holds with the agent's `INVALID_CONFIG` shape
+(`aliases[1]`, `publish[0].host`). It also serves tokens, roles, volumes and
+their archives, the metrics history, and jobs (`GET …/jobs` with the next
+firing computed from the cron expression in UTC, `GET …/runs`, `GET …/runs/:id` with output, both
 `POST`s answering `202` with a run that finishes by itself a few seconds
 later, `409 JOB_ALREADY_RUNNING` while one is going), secrets (`GET /secrets`,
 `PUT`/`DELETE /secrets/:name`; a deploy whose env refers to an unknown
@@ -633,11 +622,10 @@ Tokens `ci` (deploy) and `viewer` (read) exist; a token created on the Access
 page signs in with its role (the value is kept in memory for that). Secrets
 `POSTGRES_PASSWORD` (rotated once) and `STRIPE_KEY` are stored; the volumes
 are `postgres`'s `data` and an orphan `shipwick_pgtest_data` of a deleted
-application. The
-archive download is a small real tar; the restore accepts any tar body and
-records the agent's event. The history is generated per bucket, deterministic
-across refreshes, with one gap shared by every series (an outage of the
-agent).
+application. The archive download is a small real tar; the restore accepts any
+tar body and records the agent's event. The history is generated per bucket,
+deterministic across refreshes, with one gap shared by every series (an outage
+of the agent).
 
 `redeploy` and `rollback` create a **rolling** deployment, like the agent's:
 one replica at a time ("Started 1 container", "Replica 1 passed health checks",
@@ -674,7 +662,7 @@ the real agent, so the log viewer's reconnect can be seen.
 | `MOCK_NO_TRAFFIC=1` | Traffic and requests answer `409 TRAFFIC_UNAVAILABLE` (`MOCK_NO_PROXY=1` does too) |
 | `MOCK_PLAIN_PROXY=1` | `server.proxy.plain_lookups` is true: the proxy is not Shipwick's image of this version |
 | `MOCK_NO_SWAP=1` | `server.swap_bytes` is 0: a server without swap |
-| `MOCK_ALERTS=none\|warning\|critical` | The alerts of `GET /server`: none, two warnings (the default), or those plus a critical `disk` and a critical `unhealthy` alert with the disk at 97% |
+| `MOCK_ALERTS=none\|warning\|critical\|docker` | The alerts of `GET /server`: none, two warnings (the default), those plus a critical `disk` and a critical `unhealthy` alert with the disk at 97%, or the warnings plus the critical `docker` alert |
 | `MOCK_KEY_ENV=1` | The encryption key is "in the environment": `POST /server/rotate-key` answers the new key once, then `409 KEY_ROTATION_PENDING` |
 | `MOCK_NO_PASSPHRASE=1` | Backups are not encrypted and the agent's state is not backed up: `POST /server/backups` and `POST /exports` answer `409 BACKUPS_NOT_ENCRYPTED` |
 | `MOCK_NO_BUCKET=1` | Backups stay on the server's disk (`destination: local`) |
@@ -684,6 +672,9 @@ the real agent, so the log viewer's reconnect can be seen.
 | `MOCK_EMPTY=1` | A server nobody has deployed to: no applications, deployments or exports |
 | `MOCK_OLD_AGENT=1` | Answers like an agent before 0.5: the endpoints it added are `404 ENDPOINT_NOT_FOUND` and the fields it added are absent |
 | `MOCK_AGENT=0.5` | Answers like an agent before 0.6: no audit trail, no limits or expiry on tokens (`POST /tokens` refuses the fields as unknown), no promotion record (the request is held), no sign-in, no `init` |
+| `MOCK_AGENT=0.6` | Answers like an agent before 0.7: what 0.7 added is `404 ENDPOINT_NOT_FOUND`, its fields are absent and its filters are ignored |
+| `MOCK_AGENT=0.7` | Answers like an agent before 0.8: `GET /server` has no `swap_bytes`, `unlimited_memory`, `docker` or `open_to_applications`, `…/config` has no `plain`, metrics have no `unenforced_limits`, and `security` in a document is `unknown field "security"`. A silent Docker and a full disk are `500` (`400` for a static folder); `MOCK_OPEN_API` and `MOCK_REFUSES_DASHBOARD` do nothing |
+| `MOCK_AGENT=0.8` | Answers like an agent before 0.9: secrets carry no `application` and a `PUT /secrets/:name` body with one is `400 INVALID_REQUEST` (`invalid JSON body: expected {"value": "..."}`), no `probe` event, no `networks_missing`, `kernel_limits` or `cloudflare` on `GET /server` (`POST /server/cloudflare/verify` is `404 ENDPOINT_NOT_FOUND`), no `failure` on a certificate, and a followed log without heartbeat, end line or `since`. `MOCK_PROBE`, `MOCK_NETWORKS_MISSING`, `MOCK_NEIGHBOURS`, `MOCK_CLOUDFLARE` and `MOCK_RENEWAL_FAILING` do nothing |
 | `MOCK_LIMIT=my-api,web` | With `MOCK_ROLE=deploy`: `MOCK_TOKEN` is limited to these applications; changing another is `403 TOKEN_LIMITED` |
 | `MOCK_EXPIRES=9d` | `MOCK_TOKEN` expires that long after the mock started (`s`, `m`, `h`, `d`), then answers `401 TOKEN_EXPIRED`; `expired` for one that has already. Not for the root token (`MOCK_ROLE` unset or `admin`) |
 | `MOCK_NETWORK=1` | `network` on `GET /server` says a proxy the Docker daemon lacks, authorities of its own, the system's resolver and an ACME directory |
@@ -693,19 +684,15 @@ the real agent, so the log viewer's reconnect can be seen.
 | `MOCK_DASHBOARD_URL` | Where the dashboard is, for the sign-in's `redirect_uri` (default `http://localhost:3000`) |
 | `MOCK_IDP_USER=ada@example.com` | The stand-in provider signs this account in without showing its page |
 | `MOCK_HOSTNAME` | The server's hostname (default `shipwick-fsn1-01`); to tell two mocks apart behind `SHIPWICK_AGENTS` |
-| `MOCK_AGENT=0.6` | Answers like an agent before 0.7: what 0.7 added is `404 ENDPOINT_NOT_FOUND`, its fields are absent and its filters are ignored. |
 | `MOCK_UPDATE=available\|current\|unknown\|off` | `update` on `GET /server`: a newer release (the default), none, GitHub never answered, or the check turned off. |
 | `MOCK_LOG_ARCHIVE=off` | Nothing is kept of ended containers, as with `SHIPWICK_LOG_RETENTION_SIZE=0`. |
 | `MOCK_NAME_CLAIM=preferred_username` | People are named by that claim instead of their address; rules of kind `name`. |
 | `MOCK_EXPORT_MB=64`, `MOCK_EXPORT=trailer\|breaks` | The size of the file `POST /export` streams, and an export that stops half-way: with the agent's error trailer, or with the connection cut. |
 | `MOCK_IMPORT_MS=1500` | How long an import takes per application. |
-| `MOCK_AGENT=0.7` | Answers like an agent before 0.8: `GET /server` has no `swap_bytes`, `unlimited_memory`, `docker` or `open_to_applications`, `…/config` has no `plain`, metrics have no `unenforced_limits`, `security` in a document is `unknown field "security"`, and the four switches below answer as that agent would or do nothing. |
 | `MOCK_OPEN_API=1` | `open_to_applications` on `GET /server` is true: application containers can reach the API. |
 | `MOCK_REFUSES_DASHBOARD=1` | Every request, `GET /health` included, is `403 APPLICATION_CALLER` before the token is looked at. |
 | `MOCK_DOCKER=rootless\|nocgroups\|nomemory\|silent` | The Docker daemon: rootless with its limits enforced; rootless without cgroup controllers (`unenforced_limits` names `memory` and `cpu`, every replica reports the daemon's whole usage, a deployment with limits records the `warn` step, no `memory` alert); one that enforces no memory limit; or one that does not answer: what asks Docker is `503 RUNTIME_UNAVAILABLE`, what the agent reads from its database is answered. |
 | `MOCK_DISK=full` | What writes is `507 DISK_FULL`: a deployment, a redeploy, a rollback, a static folder, an image. Validation is answered. |
-| `MOCK_ALERTS=docker` | The warnings plus the critical `docker` alert. |
-| `MOCK_AGENT=0.8` | Answers like an agent before 0.9: secrets carry no `application` and a `PUT /secrets/:name` body with one is `400 INVALID_REQUEST` (`invalid JSON body: expected {"value": "..."}`), no `probe` event, no `networks_missing`, `kernel_limits` or `cloudflare` on `GET /server` (`POST /server/cloudflare/verify` is `404 ENDPOINT_NOT_FOUND`), no `failure` on a certificate, and a followed log without heartbeat, end line or `since`; the five switches below do nothing. |
 | `MOCK_PROBE=loop\|unreachable` | What the agent finds when it asks a freshly deployed application through the proxy, a few seconds after `completed_at`: a redirect loop (the `warn` probe with the agent's sentence), or a proxy that could not be asked. Without it, `answers HTTP 200 through the proxy`. |
 | `MOCK_NETWORKS_MISSING=1` | `proxy.networks_missing` names `shipwick-control`: the proxy's container is not on every network of the installation. |
 | `MOCK_NEIGHBOURS=1024` | `kernel_limits.neighbour_table` on `GET /server`; absent by default, as for an agent in a container. `40` makes the warning show for the mock's ten containers. |
@@ -796,7 +783,7 @@ SHIPWICK_AGENTS=production=http://127.0.0.1:9100,staging=http://127.0.0.1:9101 y
 |---|---|
 | `yarn dev` | Nuxt dev server with HMR on :3000 |
 | `yarn mock` | Mock agent on :9100 |
-| `yarn test` | Unit tests (vitest): formatters, NDJSON splitter, status mapping, deployment-progress reducer (incl. the rollback path), rollback-candidate selection and deployment origins, role gating and 403 wording, spec display (argv quoting, health kinds, hostnames, published ports, logging), history bucket → chart mapping (gaps, limits, ticks), run status and outcome wording, argv editor → array, next-run formatting, error-field passthrough, redirect guard, navigation groups and moved addresses, the tabs of an application, what is wrong with an application and the overview's verdict, marks in lists, limited and expiring tokens, the token form, why a session ended, the audit trail's wording, `SHIPWICK_AGENTS` and which server an address is about, the browser's address for the audit trail, the sign-in's PKCE values, cookie and failure texts, a promotion's progress, the network row, a pasted deploy.yaml, the mock's YAML reader, roving focus and the focus trap, what is announced of a deployment, a promotion and the backups, the titles of tabs, the security block and the mock's reading of it, limits Docker does not enforce, and a silent Docker, a full disk and a refused dashboard, the scope of a secret and the characters a URL cannot carry, the probe after a deployment, the proxy's networks and the kernel's table of neighbours, the Cloudflare token's check and its refusals, a certificate's failure, what the editor masks, and how a lost log stream is taken up |
+| `yarn test` | Unit tests (vitest) of the pure logic in `app/utils`, `server/utils` and the mock, one file per subject in `tests/`; no browser and no Nuxt runtime |
 | `yarn typecheck` | `vue-tsc` over app, server and config, strict + `noUncheckedIndexedAccess` |
 | `yarn build` | Production build into `.output/` |
 | `yarn start` | `node .output/server/index.mjs` |
@@ -808,16 +795,19 @@ yarn install --immutable && yarn build
 SHIPWICK_AGENT_URL=http://127.0.0.1:9000 node .output/server/index.mjs
 ```
 
-or the image (multi-stage, `node:24-alpine`, runs as the unprivileged `node`
-user, contains only `.output/`):
+or the image (multi-stage, on Node's Alpine image, runs as the unprivileged
+`node` user, contains only `.output/`), built from the repository's root:
 
 ```bash
 docker build -t ghcr.io/shipwick/dashboard dashboard/
-docker run -d --name shipwick-dashboard --network shipwick \
+docker run -d --name shipwick-dashboard --network shipwick-control \
   -p 127.0.0.1:3000:3000 \
-  -e SHIPWICK_AGENT_URL=http://shipwick-agent:9000 \
+  -e SHIPWICK_AGENT_URL=http://agent:9000 \
   ghcr.io/shipwick/dashboard
 ```
+
+`shipwick-control` is the network of an installation on which the agent
+answers, by the name `agent`; application containers are not on it.
 
 Put it behind TLS (Caddy, in a Shipwick setup). Signing in sends the agent token
 to the dashboard server; over plain HTTP on anything but loopback that is a
@@ -829,21 +819,24 @@ it does not buffer responses, or followed logs will arrive in bursts.
 
 - **The token never reaches JavaScript.** It lives in an `httpOnly` cookie
   (`SameSite=Strict`, `Secure` on https, 7 days; one per server when several
-  are configured; a person's session until the agent says it ends). The app only knows *whether*
-  a session exists, and, from `GET /server`, the token's name and role.
-  Nothing is kept in `localStorage` except the theme and, with several servers, the name of the one used last. A token created on the
+  are configured; a person's session until the agent says it ends). The app
+  only knows *whether* a session exists, and, from `GET /server`, the token's
+  name and role. Nothing is kept in `localStorage` except the theme and, with
+  several servers, the name of the one used last. A token created on the
   Access page is shown once, in the page, and never stored.
 - **CSRF.** Every state-changing request (`POST`/`PUT`/`DELETE`, including
   sign-in and sign-out) must carry `X-Shipwick-Request: 1`, which the app's
-  fetch wrapper (and the restore upload) always sends. A cross-origin page cannot add a custom header without
-  a CORS preflight, and the server never grants one. `Sec-Fetch-Site`, where
-  the browser sends it, must be `same-origin` (or `none`, a navigation the
-  person started). `SameSite=Strict` is the second
-  layer. With `curl`, add `-H 'X-Shipwick-Request: 1'`.
+  fetch wrapper (and the restore upload) always sends. A cross-origin page
+  cannot add a custom header without a CORS preflight, and the server never
+  grants one. `Sec-Fetch-Site`, where the browser sends it, must be
+  `same-origin` (or `none`, a navigation the person started).
+  `SameSite=Strict` is the second layer. With `curl`, add
+  `-H 'X-Shipwick-Request: 1'`.
 - **The proxy is not an open relay.** The target host comes only from
   `SHIPWICK_AGENT_URL` or `SHIPWICK_AGENTS`; a request chooses among the
-  configured names and never supplies an address. Only `GET`, `HEAD`, `POST`, `PUT`, `DELETE` are
-  accepted; the path must stay under `/api/v1/` and each segment must match
+  configured names and never supplies an address. Only `GET`, `HEAD`, `POST`,
+  `PUT` and `DELETE` are accepted; the path must stay under `/api/v1/` and
+  each segment must match
   `[A-Za-z0-9._~-]`, with a `*.` prefix allowed for a wildcard certificate and
   a `:port` suffix for a registry (no `..`, no encoded slashes). Only
   `Accept`, `Content-Type` and, for a streamed upload, `Content-Length` — plus

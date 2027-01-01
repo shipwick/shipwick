@@ -1,4 +1,5 @@
-# Weekly, grouped: one pull request per ecosystem instead of one per package.
+# Weekly, grouped: one pull request per ecosystem instead of one per package,
+# and one for the security updates of each.
 #
 # Major versions are left out for the dashboard and for the Node base image:
 # moving to a new TypeScript, Nuxt or Node major is a decision, made by hand and
@@ -12,6 +13,7 @@ updates:
     schedule: { interval: weekly }
     groups:
       go: { patterns: ["*"] }
+      go-security: { applies-to: security-updates, patterns: ["*"] }
 
   # The dashboard is installed with Yarn; `npm` is the ecosystem Dependabot
   # reads yarn.lock under.
@@ -23,6 +25,7 @@ updates:
         update-types: ["version-update:semver-major"]
     groups:
       dashboard: { patterns: ["*"] }
+      dashboard-security: { applies-to: security-updates, patterns: ["*"] }
 
   - package-ecosystem: docker
     directories: ["/", "/dashboard"]

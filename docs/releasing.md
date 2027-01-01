@@ -8,7 +8,7 @@ which — only after the whole CI suite passed on that commit — publishes:
 | `shipwick_<os>_<arch>` for Linux, macOS and Windows (amd64, arm64) | the GitHub release |
 | `shipwick-agent_<arch>.deb` and `shipwick-agent_<arch>.rpm` (amd64, arm64): the agent as a plain binary with a systemd unit | the GitHub release |
 | `<binary>.spdx.json` for each of those CLI binaries, and `shipwick-agent_<arch>.spdx.json` for the agent in the packages: what each was built from | the GitHub release |
-| `compose.production.yml`, **the three Shipwick images pinned to this version**; the socket proxy's image is pinned to a version of its own in the file itself | the GitHub release |
+| `compose.production.yml`, **with the three Shipwick images pinned to this version**; the socket proxy's image is pinned to a version of its own in the file itself | the GitHub release |
 | `install.sh`, the installer as it is at the tag, for `shipwick server bundle` | the GitHub release |
 | `install.ps1`, the Windows installer of the CLI as it is at the tag | the GitHub release |
 | `ghcr.io/shipwick/agent`, `ghcr.io/shipwick/dashboard`, `ghcr.io/shipwick/caddy` for `linux/amd64` and `linux/arm64` | GitHub Container Registry |
@@ -18,7 +18,9 @@ which — only after the whole CI suite passed on that commit — publishes:
 | A signature of each image, by digest, and a provenance attestation for each image and for every file `checksums.txt` lists | next to the image in the registry; GitHub's attestation store |
 
 The installer takes everything from the release, never from a branch, and
-verifies each file against `checksums.txt`. Because the compose file is pinned,
+verifies each file against `checksums.txt`. The release is immutable: once it
+is published, GitHub lets nobody move its tag or add, replace or delete a
+file. Because the compose file is pinned,
 a server runs the version it installed until the installer is run again —
 `latest` exists for people who write their own compose file.
 
@@ -71,9 +73,9 @@ making it, and publishes nothing if that fails. The installer and `shipwick
 upgrade` verify `checksums.txt` when cosign is installed (handbook §4 and
 §12, which has the commands to do it by hand).
 
-Two versions are pinned by hand, because nothing updates them:
-`SYFT_IMAGE` in `scripts/build-sbom.sh` and `COSIGN_IMAGE` in
-`scripts/test-install.sh`. The cosign that signs is the one
+The tools' versions are pinned in the scripts and moved by hand, because
+nothing updates them: `SYFT_IMAGE` in `scripts/build-sbom.sh` and
+`COSIGN_IMAGE` in `scripts/test-install.sh`. The cosign that signs is the one
 `sigstore/cosign-installer` installs by default, and moves with that action.
 
 ## Cutting a release
@@ -115,10 +117,21 @@ Image tags carry no `v`: the tag `v0.2.0` publishes `0.2.0`, `0.2` and `latest`.
 The proxy's image is built from [Dockerfile.caddy](../Dockerfile.caddy), which
 pins Caddy and its Cloudflare DNS module. It is tagged with Shipwick's version
 like the other two, also when its content did not change. To move to a newer
-Caddy, change `CADDY_VERSION` (and `CLOUDFLARE_DNS_VERSION` when the module
-has a release for it) there, build it — `docker build -f Dockerfile.caddy .`
-— check that `caddy list-modules` lists `dns.providers.cloudflare`, and deploy
-something through the development stack before releasing.
+Caddy:
+
+1. Change `CADDY_VERSION` there, and `CLOUDFLARE_DNS_VERSION` when the module
+   has a release for it.
+2. Move `github.com/caddyserver/caddy/v2` in `caddy/go.mod` to the same
+   version and run `go mod tidy` in `caddy/`. CI fails when the two disagree.
+3. Build it (`docker build -f Dockerfile.caddy .`) and check that
+   `caddy list-modules` in the image lists `dns.providers.cloudflare` and
+   `http.reverse_proxy.upstreams.shipwick`.
+4. Deploy something through the development stack before releasing.
+
+The socket proxy's tag is moved by hand too: in
+`configs/compose.production.yml` and in `docker-compose.yml`, whose
+`socket-proxy` services a unit test holds identical. Run
+`sh scripts/test-socket-proxy.sh` afterwards.
 
 ### Release candidates
 
@@ -136,6 +149,9 @@ upgrade path: those are only really tested on a real server. And whenever it
 touches the signing steps: the provenance attestations run on a tag only, and
 a candidate's signatures are verified the same way as a release's, with its
 own tag in the identity ([After the release](#after-the-release)).
+
+A candidate is immutable like a release. What it turns up is fixed in the next
+one, `v0.2.0-rc.2`.
 
 ## Dry run
 
@@ -164,14 +180,22 @@ request says nothing about it: the release workflow only runs on tags.
 
 ## If a release goes wrong
 
-- **The workflow failed before "GitHub release"**: nothing users see has
-  changed, except that images may exist under the new version's tag. Fix, delete
-  the tag (`git push origin :v0.2.0`), tag again. Signatures and attestations
-  of the failed run stay where they are, in Sigstore's log and at GitHub:
-  they are about digests, and the second run's images and files have others.
-- **A bad release is out**: do not delete or re-tag it — servers and checksums
-  out there refer to it. Release `v0.2.1`. If it is dangerous to install, mark
-  it as a pre-release in the GitHub UI so the installer stops picking it.
+What decides is whether the release was published: look at
+`gh release view v0.2.0`.
+
+- **It was not**: the workflow failed on the way. No release users see has
+  changed, but the images may exist under the new version's tags, and under
+  `0.2` and `latest`. Fix, delete a draft the last job left behind, if there
+  is one, delete the tag (`git push origin :v0.2.0` and `git tag -d v0.2.0`),
+  tag again. Signatures and attestations of the failed run stay where they
+  are, in Sigstore's log and at GitHub: they are about digests, and the second
+  run's images and files have others.
+- **It is out, and bad**: it stays. Its tag and files cannot be changed, and
+  deleting the release does not free the tag's name; servers and checksums out
+  there refer to it anyway. Release `v0.2.1`. If it is dangerous to install,
+  mark it as a pre-release (`gh release edit v0.2.0 --prerelease`) so that the
+  installer stops picking it: that, the title and the notes can still be
+  edited. The image tag `latest` stays on it until the next release.
 
 ## The packages
 
@@ -187,8 +211,9 @@ container and installs on 8 and later, and on Fedora.
 
 They carry no signature of their own (`dpkg-sig`, `rpm --addsign`: both need
 a key to keep) and there is no repository: they are files of the release,
-verified against `checksums.txt` like the others, and signed with it. CI builds them on
-every pull request and installs each in a container of its distribution.
+verified against `checksums.txt` like the others, and signed with it. CI
+builds them on every pull request and installs the amd64 ones in a container
+of their distribution.
 After changing anything under `packaging/linux`, install the package on a
 machine with systemd and Docker and start the agent: the unit's restrictions
 are only tested by running under them.
@@ -202,19 +227,23 @@ Things the workflow cannot do for itself:
 - **Make the packages public.** GHCR creates a package as private on its
   first push, and a server cannot pull a private image:
   github.com/orgs/shipwick/packages → each package → *Package settings* →
-  *Change visibility* → Public. Do this right after the first (pre-)release
-  that pushes a package — and again whenever a release adds one: `caddy`, the
-  proxy's image, is new in 0.5 and starts private like the first two did.
-  Until it is public, the installer of that release fails at "Could not
-  pull". Releasing a candidate first (`v0.5.0-rc.1`) creates the package
-  without moving anything users get by default.
+  *Change visibility* → Public. `agent`, `dashboard` and `caddy` are public;
+  a release that adds an image adds a package that starts private. Until it is
+  public, the installer of that release fails at "Could not pull". Release a
+  candidate first: it creates the package without moving anything users get by
+  default.
 - **`get.shipwick.com`** must answer with `scripts/install.sh` from `main` —
   a redirect to
   `https://raw.githubusercontent.com/shipwick/shipwick/main/scripts/install.sh`
   is enough (`curl -fsSL` follows it). The installer on `main` must therefore
   always be able to install the latest *release*.
-- Repository settings: enable *Private vulnerability reporting* (SECURITY.md
-  links to it), and protect `v*` tags so only maintainers can release.
+- **Repository settings**:
+  - *Private vulnerability reporting* is on; SECURITY.md links to it.
+  - *Immutable releases* is on, here and in `shipwick/deploy`. It holds for
+    releases published since it was enabled. The workflow needs nothing for
+    it: `gh release create` attaches the files to a draft and publishes that.
+  - A tag ruleset lets only repository admins create, move or delete a `v*`
+    tag: whoever may push one may release.
 
 ## After the release
 

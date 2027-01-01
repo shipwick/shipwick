@@ -65,8 +65,8 @@ everything about the application that the next platform will ask.
       Containers
 ```
 
-The agent never holds the Docker socket: the socket proxy does, and answers
-the agent the calls it makes and no other ([§12](#the-docker-socket)).
+Here the agent does not hold the Docker socket: the socket proxy does, and
+answers the agent the calls it makes and no other ([§12](#the-docker-socket)).
 
 The agent owns the deployment lifecycle. Every deployment is an immutable record
 moving through a state machine:
@@ -158,7 +158,7 @@ shipwick server install root@203.0.113.10 --agent-domain agent.example.com --das
 
 It connects with your `ssh` (a key that logs in without a password), installs
 Docker when it is missing, runs the installer with those hostnames, saves the
-token it prints as a context named after the host (`--context prod` names it
+token it prints as a context named after the host (`--name prod` names it
 otherwise) and makes it current, and ends with the DNS records to create:
 
 ```text
@@ -295,21 +295,22 @@ itself with `shipwick upgrade`: it fetches the latest release, verifies it
 against the release's checksums — and the checksums against the release's
 signature, where cosign is installed — and swaps the binary in place; a binary that
 came from Homebrew is left to it, and the command prints the `brew upgrade`
-line instead. Upgrading the server restarts the agent; applications keep
-running, and a deployment that is under way at that moment
-[continues afterwards](#7-deployment). Either way it then compares
-the server's version and tells you when the server is behind. `--check` only
-reports. `shipwick upgrade --version v0.9.0-rc.1` installs exactly that
-release, a pre-release included, in place of whatever runs now — the way to
-try a release candidate, and the way back from one; the server is then
-compared with that release, and the installer line it prints names it. A
-pre-release ahead of the latest release counts as current afterwards:
-`upgrade` and `doctor` do not offer the release it precedes until that
-release is out. A development build — `shipwick --version` reads `dev`, or
-`v0.8.1-3-gabcdef` for a build made past a tag — is not a release and is
-neither upgraded nor told that one is available; both commands say that it
-is a development build. What an upgrade does to a server, from which
-release, and the way back: [Upgrading](#upgrading).
+line instead. Either way it then compares the server's version and tells you
+when the server is behind; `--check` only reports. Upgrading the server
+restarts the agent; applications keep running, and a deployment that is under
+way at that moment [continues afterwards](#7-deployment).
+
+`shipwick upgrade --version v0.9.0-rc.1` installs exactly that release, a
+pre-release included, in place of whatever runs now — the way to try a
+release candidate, and the way back from one; the server is then compared
+with that release, and the installer line it prints names it. A pre-release
+ahead of the latest release counts as current afterwards: `upgrade` and
+`doctor` do not offer the release it precedes until that release is out. A
+development build — `shipwick --version` reads `dev`, or `v0.8.1-3-gabcdef`
+for a build made past a tag — is not a release and is neither upgraded nor
+told that one is available; both commands say that it is a development build.
+What an upgrade does to a server, from which release, and the way back:
+[Upgrading](#upgrading).
 
 Everything the installer fetches comes from one
 [release](https://github.com/shipwick/shipwick/releases) and is verified against
@@ -748,7 +749,7 @@ row from `/etc/shipwick/agent.env`.
 | `SHIPWICK_LOG_FORMAT` | `text` | `text` `json`. The installer's compose file sets `json` |
 | `SHIPWICK_HTTP_PORT`, `SHIPWICK_HTTPS_PORT` | `80`, `443` | Read by Compose, not the agent: the server ports Caddy is published on (443 over UDP as well). Only when something else owns 80 and 443; certificates need the real ones reachable from the internet |
 | `SHIPWICK_AGENT_IMAGE`, `SHIPWICK_DASHBOARD_IMAGE`, `SHIPWICK_CADDY_IMAGE` | the release's | Read by Compose: images of your own in place of the release's. The installer keeps them across upgrades; with a bundle, `docker load` them first |
-| `SHIPWICK_SOCKET_PROXY_IMAGE` | `wollomatic/socket-proxy:1.13.1` | Read by Compose: another image of the [socket proxy](#the-docker-socket) than the one the release pins. The installer keeps it across upgrades |
+| `SHIPWICK_SOCKET_PROXY_IMAGE` | the release's | Read by Compose: another image of the [socket proxy](#the-docker-socket) than the one `compose.yml` pins. The installer keeps it across upgrades |
 | `SHIPWICK_DOCKER_SOCKET` | `/var/run/docker.sock` | Read by Compose: the daemon's socket on the server, which the socket proxy mounts. A rootless daemon's is `/run/user/<uid>/docker.sock`, which `compose.rootless.yml` sets |
 | `SHIPWICK_SOCKET_PROXY_LOG_LEVEL` | `INFO` | Read by Compose: `DEBUG` makes the socket proxy log every request it lets through, next to the ones it refuses |
 | `DOCKER_HOST`, `DOCKER_CONFIG` | Docker defaults | Standard Docker variables are honored. The compose files set `DOCKER_HOST` to the socket proxy's socket, `unix:///run/docker-proxy/docker.sock`; the agent reads how it reaches Docker off that address |
@@ -1395,9 +1396,10 @@ Not deployed now and assumed to be running: postgres
 
 The commands that take the application's name from `deploy.yaml` — `status`,
 `logs`, `stop`, `start`, `rollback`, `redeploy`, `run`, `jobs`, `open`,
-`backup`, `backups`, `restore` — take it from `shipwick.yaml` when that is the file in
-the directory (or the one `-f` names) and it describes one application. When
-it describes several they ask which, with the names and the command to type:
+`backup`, `backups`, `restore` — take it from `shipwick.yaml` when that is the
+file in the directory (or the one `-f` names; `--file` for `logs`, whose `-f`
+follows) and it describes one application. When it describes several they ask
+which, with the names and the command to type:
 
 ```text
 shipwick.yaml describes 3 applications: postgres, api, web
@@ -1604,7 +1606,7 @@ the token may edit each one's records, the problems as sentences — with
 adopt`.
 
 *Secrets* lists the secrets with their scope — the server, or one
-application (`shipwick secret set --app`, §6) — and stores one for either:
+application (`shipwick secret set --app`, §5) — and stores one for either:
 the server's applications are offered, and another name can be typed. The
 page says, next to the value field and without repeating the value, when a
 value holds a character a URL cannot carry as it is. Removing an
@@ -2892,8 +2894,9 @@ travel. Exporting and importing take a token with the `admin` role.
 **What happens to a running application.** Each one is held while its volumes
 are read, the way a backup taken by hand holds it: a `deploy` asked for
 meanwhile is refused with "another operation is in progress", and an
-application that is being deployed fails the export, which names it. If its deploy.yaml has `backups.before` or `backups.stop`, the export does
-the same first. Without either, a database is copied while it writes, and
+application that is being deployed fails the export, which names it. If its
+deploy.yaml has `backups.before` or `backups.stop`, the export does the same
+first. Without either, a database is copied while it writes, and
 what arrives is what a power cut would have left. The CLI reads the file back
 before it calls it an export; one that was cut off is removed.
 
@@ -3712,16 +3715,16 @@ backup` 0.5 s, decrypting the file 0.1 s, and — following
 database. With a database of the size a year makes it was not measured.
 
 **When you have outgrown Shipwick.** By these numbers, not at twenty
-applications: a small server carries fifty with a third of its processors
-spent on watching them, and a few thousand requests a second through the
-proxy before the proxy is what limits it. You have outgrown it
+applications: a small server carries fifty with about a seventh of one
+processor spent on watching them, and a few thousand requests a second
+through the proxy before the proxy is what limits it. You have outgrown it
 
 - when the containers number in the hundreds. Supervision is one loop that
-  asks Docker about every application every second; past about 100
-  applications on two processors it no longer keeps that pace, recovery and
-  deployments slow down with every application added, and past 300
-  containers the kernel's defaults give out. A larger server moves the
-  second, not the first;
+  goes over every application every second, and its cost grows with each one.
+  Beyond 100 applications on two processors it was last measured in 0.8:
+  there it no longer kept that pace, and recovery and deployments slowed
+  down with every application added. Past 300 containers the kernel's
+  defaults give out, whatever the server's size, until you raise them;
 - when one server's processors or memory are not enough for the applications
   themselves, and the next size is not for sale. Replicas on one server
   protect against a crash and a bad deployment; they do not add capacity;
@@ -3830,7 +3833,7 @@ get a `503`; everything after it goes to the surviving replicas.
 server. Deploying before the DNS record exists is fine: the deployment
 succeeds, and instead of `Routed https://…` it prints a warning that names the
 record to create — `Routing https://api.example.com is waiting for DNS: does
-not resolve yet; add an A record: api.example.com → 62.238.109.115 (DNS only,
+not resolve yet; add an A record: api.example.com → 203.0.113.10 (DNS only,
 not proxied). It is served, and its certificate obtained, once the record
 points at this server` — with an AAAA line as well when the server has an IPv6
 address. A record that points at another server is told to change; one that
@@ -3948,7 +3951,9 @@ cd /opt/shipwick && docker compose up -d
   proxies of Caddy, so applications find the visitor's address first in
   `X-Forwarded-For`, followed by Cloudflare's; from any other sender the
   header is replaced, since anyone can send one. The ranges are the ones
-  Cloudflare publishes, as of 2026-10-03; they are compiled into the agent.
+  Cloudflare publishes, compiled into the agent:
+  [pkg/cloudflare/cloudflare.go](../pkg/cloudflare/cloudflare.go) has the list
+  and the day it was taken.
 - **Where the token is.** In `/opt/shipwick/.env`, in the agent's environment,
   and inside the configuration the agent loads into Caddy — and therefore in
   Caddy's autosaved copy of it on the `caddy-config` volume. It is never
@@ -4045,7 +4050,7 @@ is not in order, and why:
 
 ```text
 HOSTNAME            CERTIFICATE
-www.example.com     waiting for DNS: does not resolve yet; add an A record: www.example.com → 62.238.109.115 (DNS only, not proxied)
+www.example.com     waiting for DNS: does not resolve yet; add an A record: www.example.com → 203.0.113.10 (DNS only, not proxied)
 new.example.com     being obtained: the proxy has no certificate for it yet; HTTPS connections to it fail until it does
 shop.example.com    being obtained: the proxy has no certificate for it yet: Let's Encrypt could not connect to the server on port 443 (tls-alpn-01): a firewall in front of it?
 old.example.com     expires in 9 days, on 2026-03-10 (Let's Encrypt E7)
@@ -4106,7 +4111,8 @@ $ shipwick traffic my-api --requests --follow
 With an application, the command prints its totals — requests, status
 classes, the 50th, 95th and 99th percentile of the duration, bytes sent — and
 the slowest and the failing paths among its most recent requests.
-`--requests` lists those, one per line, and `-f` keeps printing new ones.
+`--requests` lists those, one per line, and with `--follow` it keeps printing
+new ones.
 
 The numbers come from Caddy's access log, which the agent follows. A request
 counts for the application whose hostname it was sent to, redirects and the
@@ -4285,7 +4291,7 @@ five things, and it changes what `shipwick doctor` can see.
   and <https://www.cloudflare.com/ips-v6> — and SSH from where you administer.
   The ranges change rarely, and they do change: keep the firewall's copy
   current. (The agent carries its own copy for recognising proxied records,
-  dated under *Behind Cloudflare* above; the firewall's is yours.)
+  see *Behind Cloudflare* above; the firewall's is yours.)
 - **Every hostname served is proxied** (the orange cloud): the agent's and
   the dashboard's hostnames too. A record that is *DNS only* would send
   visitors straight at a server that refuses them.
@@ -4740,7 +4746,6 @@ the applications without the block. From 0.9 on an export names the keys it
 uses, and an agent that lacks one refuses it ([Moving to a new
 server](#moving-to-a-new-server)).
 
-
 **Secrets at rest.** The `env` values of every deployment, the secrets
 stored with `shipwick secret set`, the registry passwords stored with
 `shipwick registry login`, the keys of the certificates supplied with
@@ -4973,7 +4978,7 @@ The list, which is all the agent ever asks of Docker:
 | `GET /images/json`, `/images/<name>/json`, `/images/get` | Which images are here, and their layers; an image written into an export; which image each tag names, before an archive is loaded |
 | `POST /images/<id>/tag` | A tag an upload the agent refused had moved, pointed back at the image it named |
 | `DELETE /images/<name>` | Images no deployment can go back to; what a refused upload brought, by its ID |
-| `GET /networks/<name>`, `POST /networks/create` | The two networks, made at the first start; at every start, the subnets the API may be called from |
+| `GET /networks/<name>`, `POST /networks/create` | The installation's networks, made where they do not exist yet; at every start, the subnets the API may be called from |
 | `POST /networks/<name>/connect`, `/disconnect` | A replica's names on the services network |
 | `GET /volumes`, `POST /volumes/create`, `DELETE /volumes/<name>` | The volumes of applications |
 | `POST /auth` | A registry login is tried before it is stored |
@@ -4988,8 +4993,8 @@ machine first.
 
 **What it takes away.** Everything in the Engine API that is not on the
 list: Swarm, plugins, builds, `commit`, `kill`, `restart`, `rename`,
-`update`, `export`, `top`, events, the prune endpoints, pushing and tagging
-images, removing networks. And, by a check the proxy makes on the body of a
+`update`, `export`, `top`, events, the prune endpoints, pushing images,
+removing networks. And, by a check the proxy makes on the body of a
 request, every bind mount: a container created with a directory of the
 server mounted (`-v /:/host`, `--mount type=bind`), with another
 container's volumes (`--volumes-from`), or a volume made of a directory
@@ -5521,8 +5526,11 @@ What Shipwick does about it:
 
 ## 13. Development
 
-Requirements: Go 1.27+, Docker; Node 24 with corepack for the dashboard, which
-is built with the Yarn its `package.json` pins (`corepack enable` once).
+Requirements: Docker; Go, in the version [go.mod](../go.mod) names or newer;
+and for the dashboard Node with corepack, in the version
+[its README](../dashboard/README.md#development) names. corepack fetches the
+Yarn that the dashboard's `package.json` pins
+(`npm install -g corepack && corepack enable`, once).
 
 ```bash
 make dev    # = docker compose up --build
@@ -5589,8 +5597,8 @@ opening a pull request: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 What the current version does is this document; what changed between versions
 is in the [changelog](../CHANGELOG.md); what comes next is in
-[ROADMAP.md](../ROADMAP.md). Out of scope, and likely to stay there: multi-node
-scheduling, building images, anything that requires an external database or
-queue. Shipwick is for one server; when you outgrow that, you have outgrown
-Shipwick, and that is fine.
+[ROADMAP.md](../ROADMAP.md). [Out of scope](../ROADMAP.md#out-of-scope), for
+good: scheduling across machines, building images on the server, anything that
+requires an external database, queue or cache. Shipwick is for one server;
+when you outgrow that, you have outgrown Shipwick, and that is fine.
 

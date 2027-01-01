@@ -31,13 +31,11 @@ What it does on a server:
    `SHIPWICK_DASHBOARD_DOMAIN`. Hostnames are validated before `.env` is written.
    Settings given for the run are kept in it too — every variable `--help`
    lists under *Environment* except the installer's own (`SHIPWICK_VERSION`,
-   `SHIPWICK_REQUIRE_SIGNATURE`, `SHIPWICK_BUNDLE`, the directories): the
-   ports, images of your own, the webhook, `SHIPWICK_CLOUDFLARE_API_TOKEN`
-   (certificates through Cloudflare DNS, for hostnames behind Cloudflare's
-   proxy), alerts, backups, exports, the standby, the proxy, sign-in, the log
-   archive and the update check. `cli/internal/commands/serverconfigure.go`
-   keeps a copy of the list, and a test fails when the two drift apart.
-4. Pulls the images, starts the stack, waits for the agent to report healthy.
+   `SHIPWICK_REQUIRE_SIGNATURE`, `SHIPWICK_BUNDLE`, the directories).
+   `cli/internal/commands/serverconfigure.go` keeps a copy of the list, and a
+   test fails when the two drift apart.
+4. Pulls the images, starts the stack, waits for the agent to report healthy,
+   and removes the Shipwick images of earlier releases.
 5. Installs `shipwick`, verified the same way. **A checksum mismatch installs
    nothing** and leaves a running installation as it was.
 6. With a hostname for the API, signs that `shipwick` in: it saves
@@ -140,19 +138,25 @@ Properties worth keeping if you change it:
 
 Testing it without a server — it only needs a Docker socket. With
 `SHIPWICK_COMPOSE_FILE` set (or run from a checkout) it uses that compose file
-instead of downloading one, and with it images you built yourself:
+instead of downloading one. Give images you built yourself names of their own:
+under the release's names, the pull would replace them with the published ones.
 
 ```bash
-docker build -t ghcr.io/shipwick/agent . && docker build -t ghcr.io/shipwick/dashboard dashboard/
-docker build -t ghcr.io/shipwick/caddy -f Dockerfile.caddy .
+docker build -t shipwick-dev-agent .
+docker build -t shipwick-dev-dashboard dashboard/
+docker build -t shipwick-dev-caddy -f Dockerfile.caddy .
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src:ro" \
   -e SHIPWICK_COMPOSE_FILE=/src/configs/compose.production.yml \
+  -e SHIPWICK_AGENT_IMAGE=shipwick-dev-agent \
+  -e SHIPWICK_DASHBOARD_IMAGE=shipwick-dev-dashboard \
+  -e SHIPWICK_CADDY_IMAGE=shipwick-dev-caddy \
   -e SHIPWICK_HTTP_PORT=8080 -e SHIPWICK_HTTPS_PORT=8443 \
   -e SHIPWICK_AGENT_DOMAIN=agent.localhost \
   docker:cli sh /src/scripts/install.sh
 ```
 
-Clean up with `docker compose -p shipwick down -v`.
+The installer then warns that it could not pull images and uses the ones that
+are there. Clean up with `docker compose -p shipwick down -v`.
 
 The CLI it installs is the latest release's. To test a CLI you built — what
 the installer saves for it, what it prints on the server — put the binary in
@@ -171,8 +175,8 @@ The Windows counterpart of `install.sh --cli`, behind
 
 ```powershell
 irm https://get.shipwick.com/windows | iex                   # the latest release
-$env:SHIPWICK_VERSION = 'v0.8.1'; irm https://get.shipwick.com/windows | iex
-.\install.ps1 -Version v0.8.1 -Destination C:\tools\shipwick  # from a file
+$env:SHIPWICK_VERSION = 'v1.0.0'; irm https://get.shipwick.com/windows | iex
+.\install.ps1 -Version v1.0.0 -Destination C:\tools\shipwick  # from a file
 & ([scriptblock]::Create((irm https://get.shipwick.com/windows))) -Destination C:\tools\shipwick
 ```
 
@@ -242,7 +246,7 @@ Testing it: run it with `-Destination` into a scratch directory, under both
 put it back afterwards. The signature paths can be walked with a `cosign.cmd`
 on the `PATH` that records its arguments and exits as told.
 
-## test-install.sh
+## The test scripts on Windows
 
 The test scripts below run from Git Bash on Windows as well, with
 `MSYS_NO_PATHCONV=1` so that the paths handed to Docker are not rewritten.
@@ -250,15 +254,22 @@ Under it, every variable that carries a host path — `TMPDIR`,
 `SHIPWICK_PACKAGES`, `SHIPWICK_CLI` — must be in Windows form (`C:/Users/…`): a
 `/c/Users/…` path reaches Docker as `C:\c\Users\…` and is not found.
 
+## test-install.sh
+
 The installer, run as a new server would run it and then again as an
 upgrade, in a container of each distribution named, against a Docker daemon
 started for it:
 
 ```bash
 sh scripts/test-install.sh debian:13 rockylinux/rockylinux:9 alpine:latest
-SHIPWICK_TEST_DOCKER=20.10 sh scripts/test-install.sh debian:12
+SHIPWICK_TEST_DOCKER=20.10 SHIPWICK_TEST_CLIENT=latest sh scripts/test-install.sh debian:12
 sh scripts/test-install.sh --version v0.8.0 --cosign debian:13
 ```
+
+`SHIPWICK_TEST_DOCKER` chooses the version of the daemon. Docker's images of
+old versions carry a Compose that cannot read the release's compose file;
+`SHIPWICK_TEST_CLIENT=latest` takes `docker` and `compose` from the current
+image instead.
 
 The server is a container of the distribution on the network of a
 `docker:dind` container, with the `docker` and `compose` programs copied
@@ -266,9 +277,8 @@ from that image and `curl` installed where the image has no downloader
 (Alpine keeps its BusyBox `wget`). The installer downloads the release from
 GitHub and pulls its images, as on a real server; the script then checks the
 modes of `/opt/shipwick` and `.env`, the token, that every service of the
-compose file runs,
-that the installed `shipwick` is the release's and is signed in, and that a
-second run keeps `.env` and the token.
+compose file runs, that the installed `shipwick` is the release's and is
+signed in, and that a second run keeps `.env` and the token.
 
 It proves that the installer of this checkout installs a published release
 with that distribution's `sh`, `awk`, `sed`, coreutils and downloader, on the
@@ -280,6 +290,7 @@ cosign into the server and sets `SHIPWICK_REQUIRE_SIGNATURE`, for a release
 from 0.8.0 on. CI runs one distribution on a pull request and all of them,
 on amd64 and arm64, on `main` and before a release. Needs privileged
 containers; leaves nothing behind.
+
 ## test-upgrade.sh
 
 Walks an upgrade from a release to the checkout, on a server that exists for
@@ -289,8 +300,12 @@ installed by its own installer and put to use with its own CLI.
 ```bash
 sh scripts/test-upgrade.sh v0.6.0          # from v0.6.0 to the checkout
 sh scripts/test-upgrade.sh --back v0.7.0   # and back to v0.7.0 with the installer
-sh scripts/test-upgrade.sh --old-proxy-overlay v1.0.0   # a server that had the release's compose.socket-proxy.yml as compose.override.yml
+sh scripts/test-upgrade.sh --old-proxy-overlay v1.0.0
 ```
+
+The last is a server that had put the socket proxy in by hand: the release's
+`compose.socket-proxy.yml`, which 0.8.0 to 1.0.0 had, as its
+`compose.override.yml`.
 
 It needs Docker and Go here, and a way to github.com, ghcr.io and quay.io;
 a run takes three to four minutes. What it puts on the release, as far as
@@ -322,6 +337,7 @@ again and says why, and that is what is checked.
 built here, for two runs at once. CI runs it for the last two releases on
 `main` and before a release. What every release's walk found is in the
 handbook, §4, *Upgrading*.
+
 ## test-socket-proxy.sh, test-docker-authz.sh, test-rootless.sh
 
 The arrangements of the handbook's *The Docker socket* — the socket proxy
@@ -330,19 +346,21 @@ Docker — each started in a Docker daemon of its own and put through
 everything an installation does:
 
 ```bash
-sh scripts/test-socket-proxy.sh              # compose.production.yml as it is: the agent behind the socket proxy, then compose.direct-socket.yml
-sh scripts/test-docker-authz.sh              # a daemon that asks opa-docker-authz, with configs/docker-authz.rego
-sh scripts/test-rootless.sh                  # on docker:dind-rootless, with configs/compose.rootless.yml
+sh scripts/test-socket-proxy.sh    # compose.production.yml as it is, then compose.direct-socket.yml
+sh scripts/test-docker-authz.sh    # a daemon that asks opa-docker-authz, with docker-authz.rego
+sh scripts/test-rootless.sh        # on docker:dind-rootless, with compose.rootless.yml
 ```
+
+The files they name are in `configs/`.
 
 Each builds the three images and the CLI from the checkout (Docker, and Go
 for the CLI), starts `docker:dind` or `docker:dind-rootless` as one
 privileged container, loads the images into it, starts the production
 compose file — with its overlay, where the arrangement has one — there, and
-runs `test-cycle.sh` inside that container: deploy, rollout, rollback, stop and start, a hook, a job, a
-one-off command, a backup with its verification, a restore, a static
-folder, a built image, an export and an import, deletion, with the fixtures
-of `scripts/testdata`. Nothing else of the Docker they are started from is
+runs `test-cycle.sh` inside that container: deploy, rollout, rollback, stop
+and start, a hook, a job, a one-off command, a backup with its verification,
+a restore, a static folder, a built image, an export and an import, deletion,
+with the fixtures of `scripts/testdata`. Nothing else of the Docker they are started from is
 touched, apart from three images tagged `shipwick-test-*` that stay; the
 container is removed at the end unless `SHIPWICK_TEST_KEEP=1`.
 `test-lib.sh` holds what they share and lists the variables. They take a
@@ -438,9 +456,9 @@ each of which prints what it did next to what it found:
 The applications are served at `*.localhost`, which only one of the three
 public resolvers the agent asks by default answers; the script runs dnsmasq
 on the server and sets `SHIPWICK_DNS_RESOLVERS` to it, so that a lookup is
-one question. A run takes about three quarters of an hour, needs Docker with privileged
-containers, Go and a way to ghcr.io, and about 25 GB of disk for the 5 GB
-volume and its copies. It is not part of CI: what it prints depends on the
+one question. A run takes about three quarters of an hour, needs Docker with
+privileged containers, Go and a way to ghcr.io, and about 25 GB of disk for
+the 5 GB volume and its copies. It is not part of CI: what it prints depends on the
 machine, and the handbook says which one its numbers are from.
 
 ## build-release.sh, release-notes.sh

@@ -19,7 +19,7 @@ let lifted: { server: Server, was: number } | null = null
 
 /** Call when a streamed upload begins; the function it returns is called once, when the upload has ended however it ended. */
 export function holdRequestTimeout(event: H3Event): () => void {
-  const server = (event.node.req.socket as { server?: Server } | undefined)?.server
+  const server = (event.node.req.socket as unknown as { server?: Server } | undefined)?.server
   if (!server || typeof server.requestTimeout !== 'number') return () => {}
   if (uploads === 0) {
     lifted = { server, was: server.requestTimeout }

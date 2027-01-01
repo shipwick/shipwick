@@ -54,7 +54,7 @@ type project struct {
 // developer runs.
 type nodeProject struct {
 	Manifests   string // files copied before installing: "package.json package-lock.json"
-	Corepack    bool   // pnpm and yarn come through corepack, npm is in the image
+	Corepack    bool   // pnpm and yarn come through corepack, which npm installs
 	Install     string // "npm ci"
 	InstallProd string // production dependencies only, for the runtime stage
 	Prune       string // drop development dependencies after a build

@@ -9,4 +9,4 @@
 
 - [ ] `make lint test` passes (`make test-dashboard` for dashboard changes)
 - [ ] A test fails without this change
-- [ ] Documentation moved with the code: README, `docs/api.md`, `CHANGELOG.md` under *Unreleased*
+- [ ] Documentation moved with the code: `docs/handbook.md`, `docs/api.md`, `CHANGELOG.md` under *Unreleased*

@@ -21,7 +21,7 @@ func (r *report) wiring(info api.Server) {
 	r.neighbours(info)
 }
 
-// neighbours warns when the containers approach a third of the kernel's
+// neighbours warns when the containers approach a quarter of the kernel's
 // table of neighbours: every container's addresses are in it, and so are the
 // entries each container keeps of its peers, and when it is full containers
 // stop reaching each other. From a quarter of the table on, so that the

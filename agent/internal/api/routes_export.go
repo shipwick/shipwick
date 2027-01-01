@@ -223,7 +223,8 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 	rc.SetWriteDeadline(time.Now().Add(archiveIdle))
 	var invalid *deploy.InvalidExportError
 	switch {
-	case errors.Is(err, deploy.ErrImportInProgress), errors.Is(err, deploy.ErrShuttingDown), errors.As(err, &invalid):
+	case errors.Is(err, deploy.ErrImportInProgress), errors.Is(err, deploy.ErrPromotionInProgress),
+		errors.Is(err, deploy.ErrShuttingDown), errors.As(err, &invalid):
 		s.writeTransferError(w, r, err)
 	default:
 		// An import that began is answered with its record, whatever became

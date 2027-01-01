@@ -12,6 +12,31 @@ names the migration under **Changed**
 
 ## [Unreleased]
 
+### Changed
+
+- **`shipwick init` writes Dockerfiles for Node 26**, the current LTS line,
+  and installs corepack in them for projects on pnpm and Yarn, since Node's
+  images no longer carry it. Go projects run on distroless Debian 13. A
+  Dockerfile that is already in your project is not touched.
+- The agent's image is built on distroless Debian 13 and the dashboard's on
+  Node 26; the socket proxy is `wollomatic/socket-proxy:1.14.0`, which a
+  server gets on its next upgrade.
+
+### Fixed
+
+- `POST /import` while a promotion runs answers `409 PROMOTION_IN_PROGRESS`,
+  as the API documents, instead of `200` with an import that never began.
+- The help and the error text of `shipwick traffic` name `--follow`; the `-f`
+  they suggested does not exist.
+
+### Security
+
+- Everything is built with Go 1.27.5, whose standard library fixes six
+  vulnerabilities that the agent and the CLI of 1.1.0 reach, in `net/http`
+  and `encoding/json`.
+- The proxy is Caddy 2.11.9 with the OpenTelemetry exporters past their
+  advisories, and the dashboard's dependencies are past theirs.
+
 ## [1.1.0] - 2026-10-30
 
 ### Changed
