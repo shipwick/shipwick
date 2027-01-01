@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/shipwick/shipwick/pkg/api"
+	"github.com/shipwick/shipwick/pkg/outbound"
 )
 
 // A token that cannot do its job fails inside Caddy, weeks later, as
@@ -269,7 +270,7 @@ func (v Verifier) client() *http.Client {
 	if v.HTTP != nil {
 		return v.HTTP
 	}
-	return &http.Client{Timeout: requestTimeout}
+	return &http.Client{Timeout: requestTimeout, Transport: outbound.Transport()}
 }
 
 // scrub keeps the token out of an error, should a client ever quote a
