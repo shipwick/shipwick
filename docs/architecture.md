@@ -2998,14 +2998,12 @@ proxy at all. `GET /server` reports both sides (`network.proxy`,
 `network.docker_proxy`), and `shipwick doctor` points at the mismatch.
 
 **One place decides how the agent goes out** (`pkg/outbound`). The webhook,
-the bucket, the sign-in provider and the question about a newer release take
-their transport from it. The check of the Cloudflare token is the exception:
-it goes out through Go's default transport, which follows the environment's
-proxy and does not know `SHIPWICK_CA_FILE`. The proxy is the environment's,
-read by `net/http` as everywhere, with two additions. A name without a dot is never proxied: it is
-a container on the installation's own networks, which only Docker's resolver
-knows, and requiring `NO_PROXY` to list every application would fail the day
-one is added. And a proxy's refusal of `CONNECT` is turned into an error that
+the bucket, the sign-in provider, the check of the Cloudflare token and the
+question about a newer release take their transport from it. The proxy is the
+environment's, read by `net/http` as everywhere, with two additions. A name
+without a dot is never proxied: it is a container on the installation's own
+networks, which only Docker's resolver knows, and requiring `NO_PROXY` to list
+every application would fail the day one is added. And a proxy's refusal of `CONNECT` is turned into an error that
 names the proxy, the destination and the status; `net/http` reports it as the
 bare status text, which in a log line reads as the destination's answer.
 Health checks, the Caddy admin client and the Docker client build transports

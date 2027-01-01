@@ -12,30 +12,37 @@ names the migration under **Changed**
 
 ## [Unreleased]
 
-### Changed
+## [1.1.1] - 2027-01-01
 
-- **`shipwick init` writes Dockerfiles for Node 26**, the current LTS line,
-  and installs corepack in them for projects on pnpm and Yarn, since Node's
-  images no longer carry it. Go projects run on distroless Debian 13. A
-  Dockerfile that is already in your project is not touched.
-- The agent's image is built on distroless Debian 13 and the dashboard's on
-  Node 26; the socket proxy is `wollomatic/socket-proxy:1.14.0`, which a
-  server gets on its next upgrade.
+A security release: upgrade by running the installer again. Nothing in
+`deploy.yaml`, the API or the CLI changes.
+
+### Security
+
+- **Everything is built with Go 1.27.5**, whose standard library fixes six
+  vulnerabilities that the agent and the CLI of 1.1.0 reach, in `net/http`
+  and `encoding/json`.
+- The proxy is Caddy 2.11.9 with the OpenTelemetry exporters past their
+  advisories, and the dashboard's dependencies are past theirs. Four
+  advisories against go-jose v3, a library Caddy brings in, have no fixed
+  version yet.
+- The images stand on current bases: the agent's on distroless Debian 13,
+  the dashboard's on Node 26. The socket proxy is
+  `wollomatic/socket-proxy:1.14.0`, which a server gets with the upgrade.
 
 ### Fixed
 
+- The check of the Cloudflare token trusts the authorities of
+  `SHIPWICK_CA_FILE`, like everything else the agent sends out. Behind a proxy
+  that re-signs TLS it reported a working token as one it could not check.
 - `POST /import` while a promotion runs answers `409 PROMOTION_IN_PROGRESS`,
   as the API documents, instead of `200` with an import that never began.
 - The help and the error text of `shipwick traffic` name `--follow`; the `-f`
   they suggested does not exist.
-
-### Security
-
-- Everything is built with Go 1.27.5, whose standard library fixes six
-  vulnerabilities that the agent and the CLI of 1.1.0 reach, in `net/http`
-  and `encoding/json`.
-- The proxy is Caddy 2.11.9 with the OpenTelemetry exporters past their
-  advisories, and the dashboard's dependencies are past theirs.
+- `shipwick init` writes Dockerfiles on current base images, Node 26 and
+  distroless Debian 13, and installs corepack for projects on pnpm and Yarn,
+  since Node's images no longer carry it. A Dockerfile that is already in
+  your project is not touched.
 
 ## [1.1.0] - 2026-10-30
 
@@ -1889,7 +1896,8 @@ Kubernetes.
 - When a replica crashes, one in-flight request may receive a 502.
 - No volumes, and no custom Caddy directives.
 
-[Unreleased]: https://github.com/shipwick/shipwick/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/shipwick/shipwick/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/shipwick/shipwick/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/shipwick/shipwick/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/shipwick/shipwick/compare/v0.10.0...v1.0.0
 [0.10.0]: https://github.com/shipwick/shipwick/compare/v0.9.1...v0.10.0
