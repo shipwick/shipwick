@@ -5,7 +5,8 @@ Instructions for coding agents working in this repository. Humans: start with
 
 ## What this is
 
-Shipwick deploys Docker applications to a single server. Three programs:
+Shipwick deploys Docker applications to a single server. Three programs, and a
+module for the proxy:
 
 | Path | What | Stack |
 |---|---|---|
@@ -14,11 +15,12 @@ Shipwick deploys Docker applications to a single server. Three programs:
 | `dashboard/` | Web UI, talks to the agent through its own server-side proxy | Nuxt 4, TypeScript, Tailwind |
 | `caddy/` | What the proxy image adds to Caddy: how it finds an application's replicas | Go, a module of its own |
 
-Shared Go packages are in `pkg/`: `spec` (parsing and validating `deploy.yaml`),
-`api` (the API's types, used by agent and CLI alike), `version`. One Go module
-at the root; `caddy/` is a second one, so that Caddy and what it depends on
-stay out of the agent and the CLI. `agent/internal` and `cli/internal` do not
-import each other.
+What the agent and the CLI share is in `pkg/`, above all `spec` (parsing and
+validating `deploy.yaml`) and `api` (the API's types); every package is listed
+in [docs/architecture.md](docs/architecture.md#repository-layout). One Go
+module at the root; `caddy/` is a second one, so that Caddy and what it depends
+on stay out of the agent and the CLI. `agent/internal` and `cli/internal` do
+not import each other.
 
 Read before changing behavior: [docs/architecture.md](docs/architecture.md)
 (how it works and why), [docs/api.md](docs/api.md) (the API contract).
@@ -67,7 +69,7 @@ once its image is rebuilt (`docker compose up --build`).
   compare-and-swap in the store. A rollback is a new record, not an edit.
 - **Schema changes are migrations**: append one to the list in
   `agent/internal/store/store.go`; never edit one that has been released.
-- **1.x adds and removes nothing.** A key of `deploy.yaml`, a field, path or
+- **1.x adds, and never removes.** A key of `deploy.yaml`, a field, path or
   code of the API, a flag or command of the CLI is added — optional, with a
   default that keeps a document or a client that worked working — and never
   renamed, retyped, removed or given another meaning before 2.0. What is to go
@@ -106,8 +108,8 @@ once its image is rebuilt (`docker compose up --build`).
 - A Docker Engine API call the agent did not make before is three changes:
   the call, its line in the allow-list of the `socket-proxy` service in
   `configs/compose.production.yml` (copied into `docker-compose.yml`, which a
-  unit test holds identical), and its row in the handbook's table. Every
-  installation runs the agent behind that proxy; `scripts/test-socket-proxy.sh`
+  unit test holds identical), and its row in the handbook's table. The
+  installer runs every agent behind that proxy; `scripts/test-socket-proxy.sh`
   fails when it refused the agent anything.
 
 ## Style
@@ -128,7 +130,8 @@ once its image is rebuilt (`docker compose up --build`).
 
 Behavior users can see is documented in [docs/handbook.md](docs/handbook.md),
 the complete description; [README.md](README.md) is the short guide. Keep both
-true.
+true, and write them so that a release does not make them stale: no current
+version number, no count of things that grow, no list that lives elsewhere.
 User-visible changes get a line under *Unreleased* in
 [CHANGELOG.md](CHANGELOG.md). Measured numbers in the docs were measured; do not
 invent new ones. The public documentation at shipwick.com is a separate

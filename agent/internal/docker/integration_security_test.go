@@ -102,9 +102,10 @@ func TestIntegrationAReadOnlyRootIsReadOnlyAndTmpfsAndVolumesAreNot(t *testing.T
 	}
 
 	// /var/run is a link to /run in this image; the daemon mounts where it leads.
+	// The type is what says tmpfs: the source is a name daemons differ in.
 	var flags string
 	for _, line := range strings.Split(execIn(t, ctx, rt, id, "cat", "/proc/mounts"), "\n") {
-		if fields := strings.Fields(line); len(fields) >= 4 && fields[0] == "tmpfs" && fields[1] == "/run" {
+		if fields := strings.Fields(line); len(fields) >= 4 && fields[1] == "/run" && fields[2] == "tmpfs" {
 			flags = fields[3]
 		}
 	}

@@ -6,7 +6,7 @@ what, and how that changes as people join.
 ## Roles
 
 **Maintainers** merge pull requests, cut releases and answer for the project's
-direction. Today there is one, listed in [MAINTAINERS](#maintainers).
+direction. They are listed [below](#maintainers).
 
 **Contributors** are everyone whose change was merged. There is no
 membership, form or invitation; the first merged pull request makes one.
@@ -38,7 +38,7 @@ for stepping back.
 
 Any maintainer may cut a release, following [docs/releasing.md](docs/releasing.md).
 Version numbers follow semantic versioning: a patch fixes, a minor adds and
-removes nothing, and only a major may break, with a written upgrade. What that
+never removes, and only a major may break, with a written upgrade. What that
 means for `deploy.yaml`, the API and the on-disk format is in the handbook
 under [Versions and compatibility](docs/handbook.md#versions-and-compatibility);
 the changelog says what each release changed.

@@ -51,7 +51,7 @@ and the slowest and the failing paths among its most recent requests.
   shipwick traffic
   shipwick traffic my-api --since 24h
   shipwick traffic my-api --requests       the most recent requests, one per line
-  shipwick traffic my-api --requests -f    and every new one as it arrives
+  shipwick traffic my-api --requests --follow    and every new one as it arrives
 
 Counts are kept per minute for seven days. The requests themselves — the last
 200 of each application, without query strings or headers — are kept in the
@@ -63,7 +63,7 @@ agent's memory only.`,
 				return errors.New("--since must be 1h, 24h or 7d")
 			}
 			if follow && !requests {
-				return errors.New("--follow goes with --requests: shipwick traffic <app> --requests -f")
+				return errors.New("--follow goes with --requests: shipwick traffic <app> --requests --follow")
 			}
 			if tail < 1 || tail > requestsKept {
 				return fmt.Errorf("--tail must be between 1 and %d: the agent keeps the last %d requests of an application", requestsKept, requestsKept)

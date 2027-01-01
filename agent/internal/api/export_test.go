@@ -260,6 +260,10 @@ func TestAPromotionIsStartedAndFollowed(t *testing.T) {
 			t.Errorf("a second promotion%s while one runs: %d %s", query, status, body)
 		}
 	}
+	status, body = b.importInto("?stopped=true", archive, exportPassphrase)
+	if e := decodeError(t, body); status != http.StatusConflict || e.Code != api.CodePromotionInProgress {
+		t.Errorf("an import while a promotion runs: %d %s", status, body)
+	}
 	reader := "Bearer " + b.createToken("viewer", api.RoleRead).Token
 	status, body = b.doWithAuth("GET", "/api/v1/standby/promotion", "", reader)
 	if got := decode[api.Promotion](t, body); status != http.StatusOK || got.ID != 1 || got.CompletedAt != nil {

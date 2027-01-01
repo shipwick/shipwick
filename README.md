@@ -192,15 +192,15 @@ api is still running 2.3.0; the failed deployment did not affect it.
 ## Keeping it up to date
 
 ```bash
-shipwick upgrade                  # the CLI on this machine
+shipwick upgrade                            # the CLI on this machine
 shipwick server install root@203.0.113.10   # the server: the same command upgrades it
 ```
 
 The server keeps its token, its applications and their data; they go on
-serving while the four Shipwick containers are replaced. What changed between
+serving while Shipwick's own containers are replaced. What changed between
 versions, and what to do about it, is in the [changelog](CHANGELOG.md).
 `shipwick server status` and the dashboard say when a newer release exists.
-Within 1.x a release adds and removes nothing: a `deploy.yaml` that worked
+Within 1.x a release may add but never removes: a `deploy.yaml` that worked
 keeps working, and a CLI of one version works against an agent of another —
 [what exactly is promised](docs/handbook.md#versions-and-compatibility).
 
@@ -244,9 +244,9 @@ outgrown Shipwick.
 
 **Security in one sentence:** an admin token is equivalent to root on the
 server, so keep the API behind HTTPS or an SSH tunnel and give CI a `deploy`
-token. The agent never holds the Docker socket itself — a socket proxy does,
-and passes it the calls it makes and no other — but a request to create a
-container is one of them, which is why the sentence stands. Details in the
+token. As the installer sets it up, the agent does not hold the Docker socket:
+a socket proxy does, and lets through only the calls the agent makes. Creating
+a container is one of them, which is why the sentence stands. Details in the
 [handbook](docs/handbook.md#12-security); report vulnerabilities privately
 per [SECURITY.md](SECURITY.md).
 

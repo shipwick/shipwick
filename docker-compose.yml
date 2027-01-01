@@ -116,7 +116,7 @@ services:
     # path, one regular expression per method; what is not listed is refused
     # with 403 and logged. It holds the Docker socket, which is root on this
     # server; the agent holds only the socket this service makes.
-    image: ${SHIPWICK_SOCKET_PROXY_IMAGE:-wollomatic/socket-proxy:1.13.1}
+    image: ${SHIPWICK_SOCKET_PROXY_IMAGE:-wollomatic/socket-proxy:1.14.0}
     command:
       # A unix socket in a volume only the agent shares, like Caddy's admin
       # API: on a TCP port it would be one more thing to keep application
@@ -147,7 +147,7 @@ services:
       #   images/json              tags to clean up; layers a build need not send
       #   images/get               an image written into an export
       #   images/<name>/json       is the image here
-      #   networks/<name>          do the two networks exist
+      #   networks/<name>          do the installation's networks exist
       #   volumes                  the volumes of applications
       - "-allowGET=/_ping|/(v1[.][0-9]+/)?(info\
         |system/df\
@@ -168,7 +168,7 @@ services:
       #   images/create              pulling an image; nothing is ever imported or built
       #   images/load                an image the CLI built and sent; an import
       #   images/<id>/tag            a tag a refused upload moved, pointed back at its image
-      #   networks/create            the two networks, at the first start
+      #   networks/create            those of them that do not
       #   networks/<name>/connect, disconnect   a replica's names on the services network
       #   volumes/create             an application's volumes
       - "-allowPOST=/(v1[.][0-9]+/)?(auth\

@@ -32,14 +32,23 @@ What guides those answers:
   there is one function that creates replicas. A second path for the same job
   is a bug waiting to diverge.
 
-Out of scope, and likely to stay there: multi-node scheduling, building images,
-anything that requires an external service. The [roadmap](ROADMAP.md)
-lists what may come.
+Out of scope, and staying there: scheduling across machines, building images
+on the server, anything that needs an external database, queue or cache. The
+[roadmap](ROADMAP.md) says why, and what may come.
 
 ## Getting started
 
-Go 1.27+, Docker, and Node 24 with corepack for the dashboard: it is built
-with the Yarn its `package.json` pins, which corepack fetches.
+You need Docker, Go in the version [go.mod](go.mod) names or later, and, for
+the dashboard, Node in a version the `engines` of
+[dashboard/package.json](dashboard/package.json) accept. The dashboard is built
+with the Yarn that file pins. Corepack fetches it, and recent versions of Node
+no longer bring corepack:
+
+```bash
+npm install -g corepack && corepack enable    # once
+```
+
+Then start the whole stack:
 
 ```bash
 make dev    # dashboard :3000, agent :9000, Caddy :8080/:8443
@@ -67,13 +76,15 @@ make test-dashboard     # if you touched dashboard/
 
 ### What CI runs where
 
-A pull request runs the checks above on Ubuntu 24.04 (amd64) with the Docker
-of GitHub's image, builds the images and the packages, and runs the
-installer once, on Alpine. `main` and every release also run six wider
-jobs. None of them can be run on a contributor's machine as a whole; each
-cell can (`scripts/test-install.sh`, `scripts/test-upgrade.sh`, or
+A pull request runs the checks above on GitHub's `ubuntu-latest` (amd64) with
+the Docker of that image, builds the images and the packages, and runs the
+installer once, on Alpine. `main` and every release also run the wider jobs
+below. None of them can be run on a contributor's machine as a whole; most
+cells can (`scripts/test-install.sh`, `scripts/test-upgrade.sh`, or
 `DOCKER_HOST` at a `docker:<version>-dind` container for the integration
-tests).
+tests). The cells are the matrices of
+[ci.yml](.github/workflows/ci.yml); a change there changes this table and the
+handbook's [Installation](docs/handbook.md#4-installation).
 
 | Job | Cells | What a cell proves | What it does not |
 |---|---|---|---|
@@ -84,8 +95,9 @@ tests).
 | Windows on Arm | GitHub's `windows-11-arm` runner | The CLI and the agent build with the Go of `go.mod`, `shipwick --version` and `shipwick validate` run, `go test ./...` passes without Docker, and `scripts/install.ps1` of the commit installs the latest release and picks the arm64 build (the machine type in the file's PE header) | The agent in service: it runs on Linux. Windows PowerShell 5.1, which the runner does not have; the installer runs under PowerShell 7 there |
 | Upgrade | The last two releases, each installed by its own installer and put to use, then upgraded to the commit; for the latest, the way back as well (`scripts/test-upgrade.sh`) | The applications, data, secrets, tokens, jobs and backups of a release survive the upgrade, the proxy runs the commit's configuration, and the old installer can take the server back | A real server's kernel, systemd and network: the server is a `docker:dind` container |
 
-A cell of the Docker versions and Integration jobs fails when a test is skipped: the tests skip without
-a daemon, and a cell that tested nothing must not be green.
+A cell of the Docker versions and Integration jobs fails when a test is
+skipped: the tests skip without a daemon, and a cell that tested nothing must
+not be green.
 
 ## What a good change looks like
 

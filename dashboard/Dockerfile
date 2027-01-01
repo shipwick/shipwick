@@ -8,16 +8,17 @@
 # ---- build -------------------------------------------------------------------
 # Built on the builder's own architecture: .output is plain JavaScript (no
 # native modules), so only the runtime stage differs per platform.
-FROM --platform=$BUILDPLATFORM node:24-alpine AS build
+FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 WORKDIR /app
 
 # Dependencies first, so this layer is cached until the lockfile changes.
-# Yarn is the version package.json pins, fetched by corepack. --mode=skip-build
-# skips this package's `nuxt prepare` postinstall (the sources are not copied
-# yet, and `nuxt build` prepares anyway); the dependencies' own install scripts
-# stay off, as Yarn 4 has them by default.
+# Yarn is the version package.json pins, fetched by corepack, which Node images
+# no longer carry. --mode=skip-build skips this package's `nuxt prepare`
+# postinstall (the sources are not copied yet, and `nuxt build` prepares
+# anyway); the dependencies' own install scripts stay off, as Yarn 4 has them
+# by default.
 COPY package.json yarn.lock .yarnrc.yml ./
-RUN corepack enable && yarn install --immutable --mode=skip-build
+RUN npm install -g corepack@0.37.0 && corepack enable && yarn install --immutable --mode=skip-build
 
 COPY . .
 RUN yarn build
@@ -25,7 +26,7 @@ RUN yarn build
 # ---- runtime -----------------------------------------------------------------
 # .output is self-contained (Nitro bundles and traces its dependencies):
 # no node_modules, no Yarn, no source in the final image.
-FROM node:24-alpine AS runtime
+FROM node:26-alpine AS runtime
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

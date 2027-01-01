@@ -24,9 +24,9 @@ machine.
 ## Repository layout
 
 ```text
-agent/cmd/shipwick-agent    entrypoint: wiring, signals, graceful shutdown
+agent/cmd/shipwick-agent   entrypoint: wiring, signals, graceful shutdown
 agent/internal/config      environment variables, API token and encryption key resolution
-agent/internal/store       SQLite: applications, deployments, replicas, events, tokens, job runs, metric samples, and every table below under "The store"
+agent/internal/store       SQLite: every table listed under "Storage", migrations, sealing
 agent/internal/docker      Docker Engine API wrapper (never shells out)
 agent/internal/health      the HTTP and TCP health probes
 agent/internal/proxy       Caddy: config rendering, admin API client
@@ -47,12 +47,13 @@ pkg/backupfile             the encrypted backup format      (shared with the CLI
 pkg/cloudflare             Cloudflare's address ranges      (shared with the CLI)
 pkg/outbound               the proxy and the certificate authorities of outbound requests (shared with the CLI)
 pkg/version                the build version                (shared with the CLI)
-cli/cmd/shipwick          CLI entrypoint
+cli/cmd/shipwick           CLI entrypoint
 cli/internal/commands      cobra command tree, error rendering
 cli/internal/client        agent API client
 cli/internal/cliconfig     agent URL / token resolution
 cli/internal/ui            terminal output
 dashboard/                 Nuxt dashboard: browser → its own server (session, proxy) → agent
+caddy/                     what the proxy image adds to Caddy: the source of replicas (a Go module of its own)
 ```
 
 `agent/internal` is enforced by the Go toolchain: the CLI cannot import agent
@@ -69,6 +70,9 @@ api → deploy ─┬─→ backup
               ├─→ proxy
               └─→ store
 ```
+
+`api` also uses `oidc`, and some of the packages on the right directly;
+nothing but the entrypoint imports `api`.
 
 The engine reaches the outside world through three interfaces:
 `deploy.Runtime` (Docker) and `deploy.Proxy` (Caddy), defined where they are
@@ -1028,10 +1032,10 @@ succeeded), an application whose replicas have all stopped serving
 (`application.down`) and its return (`application.recovered`), a job that
 failed (`job.failed`), a scheduled backup that failed (`backup.failed`; one
 taken by hand tells the person who asked), and a certificate the proxy has not
-renewed (`certificate.expiring`, see Certificate status); conditions that last are
-[alerts](#alerts), below. A single replica restarting is not on the list: it is
-in the event feed, and a message about every restart of a crash loop would
-teach people to mute the channel. For the same reason *down* is "not one
+renewed (`certificate.expiring`, see [Certificate status](#certificate-status));
+conditions that last are [alerts](#alerts), below. A single replica
+restarting is not on the list: it is in the event feed, and a message about
+every restart of a crash loop would teach people to mute the channel. For the same reason *down* is "not one
 ready replica" while *recovered* is stricter — every replica ready and none
 with a restart still held against it, which the supervisor forgives after a
 minute of running — so a crash-looping replica, which runs for a moment
@@ -1099,7 +1103,8 @@ reported down recovers, its `unhealthy` alert is cleared in the event feed
 only, because `application.recovered` is sent in the same tick.
 
 A fifth alert, `docker`, is not about what the supervisor sees but about its
-not seeing anything: see *When what is underneath fails*. It is in
+not seeing anything: see
+[When what is underneath fails](#when-what-is-underneath-fails). It is in
 `GET /metrics` like the others, and that it is there matters: `GET /server`,
 where alerts are otherwise read, needs the daemon it is about.
 
@@ -1563,8 +1568,8 @@ whole lookup, the fallback was never reached, and no hostname was ever routed
 on such a server. When none of them answered, they are left alone for five
 minutes and the system resolver is asked directly, so that the supervisor
 does not spend two seconds per hostname on every round.
-`SHIPWICK_DNS_RESOLVERS` replaces the list, or with `system` skips it: see
-*Leaving the server*.
+`SHIPWICK_DNS_RESOLVERS` replaces the list, or with `system` skips it, for a
+network where the public ones cannot be reached.
 
 Hostnames whose verdict is stale are looked up eight at a time
 (`lookupsAtOnce` in `dns.go`), each under its own three seconds and none of
@@ -1820,7 +1825,7 @@ Encrypt from port 443, and a Cloudflare token that could not create the
 record — were in `docker logs shipwick-caddy-1` while `doctor` said the agent
 could not be reached. So the agent reads the log, the way it already reads
 the access log: Caddy's own messages go to its standard error (the access log
-has standard output to itself, see *What the proxy sees*), and
+has standard output to itself, see [What the proxy sees](#what-the-proxy-sees)), and
 `FollowErrors` is `FollowOutput` asked for the other stream — the same Engine
 API call, `GET /containers/{id}/logs`, so the socket proxy's allow-list does
 not change. The follower is an optional interface on the runtime, not a new
@@ -1905,9 +1910,9 @@ close Docker client and database. A second signal kills immediately.
 |---|---|
 | Name | `shipwick_<app>_<deployment sequence>_<replica>`, e.g. `shipwick_my-api_7_1`. For humans. App names cannot contain `_`, so it parses unambiguously. |
 | Identity | Labels `com.shipwick.managed`, `.app`, `.deployment`, `.replica`. The agent finds its containers by label, never by name. |
-| Networks | Three bridge networks. `shipwick`: every replica, the agent (health probes; it does not listen here) and whatever the user runs beside Shipwick. `shipwick-services`: every replica and Caddy; a replica carries its application's names here while it is ready (see Routing). `shipwick-control`: the agent, Caddy and the dashboard, and never a replica; the API is reached here (see Authentication). No host ports are published, with the one exception under Ports — no port conflicts, replicas just work, and the proxy is the way in. |
+| Networks | Three bridge networks. `shipwick`: every replica, the agent (health probes; it does not listen here) and whatever the user runs beside Shipwick. `shipwick-services`: every replica and Caddy; a replica carries its application's names here while it is ready (see [Routing](#routing)). `shipwick-control`: the agent, Caddy and the dashboard, and never a replica; the API is reached here (see [Who can reach the API](#who-can-reach-the-api)). No host ports are published, with the one exception under Ports — no port conflicts, replicas just work, and the proxy is the way in. |
 | Volumes | `volumes` in deploy.yaml become named Docker volumes `shipwick_<app>_<volume>`, created with labels, mounted at the given path. They belong to the application: every deployment mounts the same ones, and nothing removes them — not a rollback, not `delete`. Never a host path. **Backup and restore** go through the replica's container and Docker's archive endpoints (`CopyFromContainer`, `CopyToContainer`), which read and write a container's filesystem whether or not it runs: no helper container, no image to pull, no shell. A backup holds the lock while it streams and is rewritten on the fly so that its entries are relative to the mount point. A restore is the one thing that removes a volume: with the application stopped, the container goes, then the volume, then `createReplicas` makes both again — empty — and the archive is extracted into the mount point before any process could write there. It is the only user of the create-only half of `ensureReplicas`. |
-| Ports | None, unless deploy.yaml has `publish`; then exactly the listed container ports are bound on the server (`PortBindings`), on the address given or on every address, for services the proxy cannot serve because they are not HTTP. Only for recreate applications with one replica: a server port has one holder, so the old version is stopped before the new one binds it. The engine refuses, before anything is recorded, a port the agent or the proxy listens on and a port another application's active configuration publishes — Docker would refuse the bind too, but only at start, after the old version is gone. Published ports bypass the host firewall on most distributions (Docker inserts its own iptables rules), which is why the README says to bind to a private address. |
+| Ports | None, unless deploy.yaml has `publish`; then exactly the listed container ports are bound on the server (`PortBindings`), on the address given or on every address, for services the proxy cannot serve because they are not HTTP. Only for recreate applications with one replica: a server port has one holder, so the old version is stopped before the new one binds it. The engine refuses, before anything is recorded, a port the agent or the proxy listens on and a port another application's active configuration publishes — Docker would refuse the bind too, but only at start, after the old version is gone. Published ports bypass the host firewall on most distributions (Docker inserts its own iptables rules), which is why the handbook says to bind to a private address where there is one. |
 | Images | After a successful deployment, and after `delete`, the images that only retired deployments of the application name are untagged. Kept, across all applications: the active deployment's image and its most recent superseded one (the rollback target). Never forced: an image any container uses stays, so does anything no deployment ever named. Images the CLI built and sent (`shipwick.local/…`) are loaded with `ImageLoad`, live in the same store and are pruned the same way; they are never pulled, since their host does not exist. An archive may leave out the layers the server has (see [Images without a registry](#images-without-a-registry)); one that leaves out more is refused by the daemon and the image it tagged is removed. One of them that no deployment names — sent for a deploy the agent then refused — is removed by the application's next sweep once it is ten minutes old (the CLI deploys within seconds of sending), and by `delete` whatever its age. A deployment that ends `FAILED` or `ROLLED_BACK` removes the image it named right then, under the same rules — kept if it is anybody's active image or rollback target, never forced, never an error: a first deployment that keeps failing would otherwise leave one image behind per attempt, with no successful deployment to sweep them. |
 | Static folders | `static` in deploy.yaml is served by Caddy itself, from `/srv/shipwick/<app>/<digest>` inside Caddy's own container — the `caddy-static` volume of the compose setup. The CLI uploads the folder as a tar archive (`PUT …/static`); the agent inspects it while it hashes it — files and directories only, nothing outside the folder, no symbolic links, which the file server would follow into the container that holds the certificates — keeps it in `<data>/uploads/<app>/` under its digest, one per application, and answers with the digest; the deployment names it (`?static=`). The rollout runs in the proxy's container through the Engine API's exec, the way command health checks run in a replica: `mkdir -p`, `CopyToContainer` into `<digest>.part`, `test -f …/index.html`, `mv` into place — so a crash half-way never leaves a directory that looks complete — then a route whose root is the directory. Directories are named by content, not by deployment: a rollback, or a redeploy of the same folder, routes to a directory that is already there and needs no upload. After a deployment the directories that neither the active deployment nor its most recent predecessor serve are removed (`ls -1`, `rm -rf`), like images; `delete` removes the application's directory and its upload. The proxy is found by its Compose labels: the `caddy` service of the project the agent's own container belongs to, which the agent reads off itself once (it inspects the container its hostname names, as it does to join the network) — `shipwick` in the files Shipwick ships, anything under `docker compose -p`. An agent that is not a container, or not one Compose started, looks in the project `shipwick`; one whose proxy is not such a container fails the deployment with a sentence. The access log is read from the same container. The supervisor skips static applications: there is nothing to keep alive. Logs, metrics, jobs and one-off commands answer `STATIC_APPLICATION`. |
 | Restart policy | Docker's is set to `no`. Restarts belong to Shipwick's supervisor, which adds backoff, health awareness and crash-loop detection; two restart mechanisms would fight. |
@@ -1917,7 +1922,7 @@ close Docker client and database. A second signal kills immediately.
 | `security` | What an application gives up on top of that, by its own choice. `read_only` → `ReadonlyRootfs`; each `tmpfs` entry → a mount of type `tmpfs` with its size and mode 1777, which the daemon mounts `nosuid,nodev,noexec`; `capabilities` → `CapDrop: ["ALL"]` and the kept names in `CapAdd`; `non_root` → a check before `ContainerCreate`. See [What a container goes without](#what-a-container-goes-without). |
 | Process | `entrypoint`, `command` and `user` go to Docker as `Entrypoint`, `Cmd` and `User`: argv as written, nothing split, joined or passed through a shell. Unset means the image's own. They change what runs inside the container, which the image always decided anyway; the container's boundaries are the same. |
 | Logs | `json-file` driver capped at 3 × 10 MB per container, so a chatty app cannot fill the disk. `logging` selects another driver, whose options reach the daemon as written; the caps stay for `json-file` and `local` unless the application sets its own, and a collector address must be `scheme://host:port` — a socket, or a certificate file, is a path on the server, and no application gets to name one. `shipwick logs` reads what the daemon keeps locally, which for a remote driver is its dual-logging cache, and so does the log archive when a container ends. |
-| Job containers | `shipwick_<app>_job_<job>_<run id>`, e.g. `shipwick_my-api_job_nightly-report_42`; labels `com.shipwick.job` and `.run` instead of `.replica`. Same image, env, limits, networks and hardening as a replica; no volumes, no published ports, the image's entrypoint unless `entrypoint` overrides it, the job's command as the command. Removed when the run ends. See Jobs. |
+| Job containers | `shipwick_<app>_job_<job>_<run id>`, e.g. `shipwick_my-api_job_nightly-report_42`; labels `com.shipwick.job` and `.run` instead of `.replica`. Same image, env, limits, networks and hardening as a replica; no volumes, no published ports, the image's entrypoint unless `entrypoint` overrides it, the job's command as the command. Removed when the run ends. See [Jobs](#jobs). |
 
 ### What a container goes without
 
@@ -1988,6 +1993,7 @@ reads exactly its own format. Since 0.9 the manifest names the keys the
 export uses and a reader refuses what it does not know ([Moving a
 server](#moving-a-server-and-standing-by)); the agents that came before
 cannot be taught, and the handbook says what each loses.
+
 ## The Docker socket, and less of it
 
 The socket of a daemon that runs as root is root on the server. From 1.1 the
@@ -2006,7 +2012,7 @@ plugin (`configs/docker-authz.rego`).
 | **The agent says how it reaches Docker, and reads it off the one fact it has.** `docker.socket` in `GET /server` is `"proxy"` or `"direct"`, derived from the client's daemon address: a unix socket under `/run/docker-proxy/` or a TCP host named `socket-proxy` is the proxy's, anything else is the daemon itself. `shipwick doctor` has a hint for `direct`, `server status` a phrase for both, the dashboard the same phrase. | The agent is not told which arrangement it runs in, and a flag saying so could be wrong. The address is where the compose files put the difference, and it is what the agent actually connects to. Absent from an agent before 1.1, which a client reads as nothing said. The hint is a hint and not a problem: the package arranges it so by design, and so does the overlay for whoever chose it. |
 | **The package keeps the socket.** The `.deb` and `.rpm` install the agent as a process of the host with `/var/run/docker.sock`, as before; the handbook says so and the agent reports `direct`. | The package has no compose file for the agent to depend on, and a second systemd unit running the proxy's container would be a second thing to install, start and upgrade for a boundary the handbook already says is not a wall. The smaller change is to keep the arrangement and say it plainly; 1.x adds and removes nothing, and a package that one day ships the proxy as well would be an addition. |
 | **The allow-list lives in the production compose file, and the development stack copies it.** `docker-compose.yml` carries the same `socket-proxy` service; a unit test holds the two copies identical. | Development is meant to run what production runs, so that a call the list lacks is refused on the developer's machine first. Compose's `extends` across files would keep one copy, but it interpolates the whole production file, whose `${SHIPWICK_AGENT_TOKEN:?…}` guard is there on purpose; a test that compares the two services costs nothing and fails where the copies drift. |
-| **The proxy's image is pulled and verified like Shipwick's own.** Its tag is pinned in the compose file; the release workflow reads its digests from Docker Hub into `image-digests.txt`, the installer holds the pull against them, and `shipwick server bundle` carries it. | A server pulls the proxy's tag as it pulls the agent's, and a tag is a name a registry can point anywhere; a bundle for a server with no way out that lacked the image would fail at `docker compose up`. The release's `image-digests.txt` already does this for three images; a fourth line is the smallest change that keeps every installation path whole. |
+| **The proxy's image is pulled and verified like Shipwick's own.** Its tag is pinned in the compose file; the release workflow reads its digests from Docker Hub into `image-digests.txt`, the installer holds the pull against them, and `shipwick server bundle` carries it. | A server pulls the proxy's tag as it pulls the agent's, and a tag is a name a registry can point anywhere; a bundle for a server with no way out that lacked the image would fail at `docker compose up`. The release's `image-digests.txt` already did this for three images; a fourth is the smallest change that keeps every installation path whole. |
 | **A proxy that exists, not one of our own.** `wollomatic/socket-proxy`: an allow-list of method and path as regular expressions, and a check on bind mounts. | A proxy is a small program whose value is that many people read it. The alternative that is as widely used, Tecnativa's, filters by section of the API: allowing the agent its containers would allow every call on containers. |
 | **The list is the calls the agent makes, found twice.** Read off `agent/internal/docker`, then recorded: the integration tests and `scripts/test-cycle.sh` run through the proxy with its log at `DEBUG`, and `scripts/test-socket-proxy.sh` fails if one request was refused. | A list made by reading misses what the SDK does on its own (`HEAD /_ping`, the version in front of every path); a list made by recording misses what the recording did not exercise. The recording found one call the reading did not: `DELETE /images` with no name, which deleting a static application sent, because its deployments have no image. The daemon answers that with a `404` nobody saw; the proxy logs it. It is no longer sent. |
 | **Nothing in the agent changed for the proxy.** `DOCKER_HOST` selects the filtered socket; the SDK does the rest. | The connections a proxy can break all work through this one, each run by the cycle: the hijacked connection of `exec`, a followed log that stays open for as long as the reverse proxy's container runs, `wait` for a job, the tar streams of `archive`, `images/load` and `images/get`. The agent finds its own container and the reverse proxy's by inspecting and listing, which are on the list. |
@@ -2075,8 +2081,8 @@ back, reads the refusal in the agent's output and starts the release that
 ran before from the compose file it had kept: an older agent left to restart
 forever behind a proxy it has just emptied is a server that answers nothing.
 Going back for real takes the data directory as it was before the upgrade
-(handbook §4, *Upgrading*). Every release's database, made by that release,
-is migrated by `scripts/test-upgrade.sh`.
+(handbook §4, *Upgrading*). `scripts/test-upgrade.sh` takes a release by its
+tag and migrates a database that release made; CI runs it for the last two.
 Timestamps are fixed-width UTC text, so they sort lexicographically.
 A static deployment records `static_digest`, `static_files` and `static_bytes`
 next to its spec: the folder it serves, which names its directory in the
@@ -2228,9 +2234,9 @@ role it requires (`read` < `deploy` < `admin`), and one middleware decides.
 
 The token the agent is configured with — `SHIPWICK_AGENT_TOKEN`, or the one
 generated on first start — is the **root token**. It is not in the database:
-the agent keeps only its hash, in memory and in `agent-token.sha256`, so a
-lost or corrupt database can never lock the operator out. It is checked first,
-by constant-time comparison of hashes, and is `admin` named `root`. Every other
+the agent keeps only its hash, in memory and, for a token it generated, in
+`agent-token.sha256`, so a lost or corrupt database can never lock the
+operator out. It is checked first, by constant-time comparison of hashes, and is `admin` named `root`. Every other
 token lives in the `tokens` table with its name, role and the SHA-256 of its
 value. A presented token is hashed once and looked up by that hash — the column
 is unique, so this is one indexed query — and the row's hash is then compared
@@ -2873,7 +2879,7 @@ server; they pass the same `spec.ValidateDomain` the agent applies to
 reads them as documented. The token is taken from the installer's summary and
 never read from `/opt/shipwick/.env`: the command has exactly the access of
 someone running the installer by hand. `shipwick doctor` resolves hostnames
-through the same public resolvers as the agent (see Routing); the CLI carries
+through the same public resolvers as the agent (see [Routing](#routing)); the CLI carries
 its own copy, since `agent/internal` cannot be imported.
 
 **What ssh's last line means.** When ssh fails before a command runs, its
@@ -2991,10 +2997,12 @@ or `/etc/docker/certs.d`, chosen after asking the daemon whether it has a
 proxy at all. `GET /server` reports both sides (`network.proxy`,
 `network.docker_proxy`), and `shipwick doctor` points at the mismatch.
 
-**One place decides how the agent goes out** (`pkg/outbound`). The webhook
-and the bucket take their transport from it; nothing else in the agent leaves
-the server over HTTP. The proxy is the environment's, read by `net/http` as
-everywhere, with two additions. A name without a dot is never proxied: it is
+**One place decides how the agent goes out** (`pkg/outbound`). The webhook,
+the bucket, the sign-in provider and the question about a newer release take
+their transport from it. The check of the Cloudflare token is the exception:
+it goes out through Go's default transport, which follows the environment's
+proxy and does not know `SHIPWICK_CA_FILE`. The proxy is the environment's,
+read by `net/http` as everywhere, with two additions. A name without a dot is never proxied: it is
 a container on the installation's own networks, which only Docker's resolver
 knows, and requiring `NO_PROXY` to list every application would fail the day
 one is added. And a proxy's refusal of `CONNECT` is turned into an error that
@@ -3135,9 +3143,9 @@ text format, outside the envelope.
 
 | What | Where | Format |
 |---|---|---|
-| The database | `shipwick.db` (with SQLite's `-wal` and `-shm`) | The schema the migrations above make, 22 of them at 0.9; `PRAGMA user_version` says which. A release appends migrations and never edits one; an agent refuses a database with a higher number than it knows |
+| The database | `shipwick.db` (with SQLite's `-wal` and `-shm`) | The schema the migrations in `agent/internal/store/store.go` make; `PRAGMA user_version` says how many have run. A release appends migrations and never edits one; an agent refuses a database with a higher number than it knows |
 | The encryption key | `encryption.key`, `0600`; `encryption.key.new` while a rotation is under way | 32 bytes. What it seals: `enc1:` + base64(nonce ‖ AES-256-GCM ciphertext), the name a value is bound to as additional data |
-| The root token's hash | `agent-token.sha256` | What `shipwick server status` on the server compares with |
+| The root token's hash | `agent-token.sha256`, `0600` | The SHA-256, in hex, of the token the agent generated on its first start; not written, and not read, when `SHIPWICK_AGENT_TOKEN` is set |
 | The log archive | `logs/<application id>/<entry id>.log.gz` | The lines of one ended container, gzip, indexed by `log_archives` |
 | Backups and exports | `backups/<application>/<id>/`, `backups/_agent/<id>/` for the agent's state, `backups/_export/<id>/` for scheduled exports (elsewhere with `SHIPWICK_BACKUP_DIR`) | Tar archives, `.enc` when encrypted with `pkg/backupfile` (its header carries its own format number, 1) |
 | What a standby fetched | `standby/` | The export last taken from the bucket, as it was written |
@@ -3206,6 +3214,8 @@ names — `.github/workflows/release.yml` of this repository at
 `refs/tags/v<version>` — is therefore a statement about the source, not
 about who held a secret. What it rests on is GitHub's word for which
 workflow ran, and tag protection: whoever may push a `v*` tag may release.
+What is published then stays: releases are immutable at GitHub, which locks
+the tag to its commit and the files to what was attached.
 
 One file is signed, `checksums.txt`, because everything else already hangs
 from it: the binaries, the packages, the compose file, the installer and,

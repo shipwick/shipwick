@@ -57,8 +57,9 @@ schedule; the handbook has the commands.
 what is offered instead, and *Scheduling across machines* below for why.
 
 **User accounts, SAML, LDAP.** The dashboard accepts identities from an
-OpenID Connect provider and keeps no passwords and no directory of its own. SAML and LDAP are reached through a
-provider that speaks OpenID Connect, which every one of them does.
+OpenID Connect provider and keeps no passwords and no directory of its own.
+SAML and LDAP are reached through an identity provider that speaks OpenID
+Connect as well.
 
 **Approval steps inside Shipwick.** A second person approving a production
 deployment is a feature of the pipeline that calls `shipwick deploy`, where
@@ -73,13 +74,13 @@ key at start-up. Both are documented rather than built in.
 fix — a security fix included — is the next patch of the latest minor. An
 older minor kept alive would be a second line to fix, test and release, and
 what makes it unnecessary is the compatibility promise: the upgrade to the
-latest release is one step from any 1.x and relearns nothing. Decided again if real
-upgrade data says otherwise.
+latest release is one step from any 1.x, with nothing to relearn. This is
+decided again if real upgrades show otherwise.
 
 ## Out of scope
 
-Three things are not on this list and will not be. They are the lines that
-keep everything above simple; a request that crosses one of them is answered
+What follows will not be built. These are the lines that keep everything
+above simple; a request that crosses one of them is answered
 with no, however good the request.
 
 **Scheduling across machines.** Placing applications on several servers,
@@ -90,12 +91,12 @@ process and one SQLite file" is over. Managing several independent servers
 from one CLI or one dashboard is a different thing, and it exists: contexts in
 the CLI, `SHIPWICK_AGENTS` in the dashboard.
 
-**Building images.** Turning a Dockerfile into an image is Docker's job; the
-agent runs images that exist. A build on the production server takes the CPU
+**Building images on the server.** Turning a Dockerfile into an image is
+Docker's job; the agent runs images that exist. A build there takes the CPU
 and memory the applications are there to use, brings a build cache and base
 images to manage, and widens what the agent can be made to run. `build: .`
-in 0.4 does not cross this line: the build happens on the developer's machine,
-and the agent only loads the result.
+in `deploy.yaml` does not cross this line: the build happens on the
+developer's machine, and the agent only loads the result.
 
 **Anything that needs an external database, queue or cache.** Shipwick's own
 state is one SQLite file, its queue is a goroutine, its cache is memory, and

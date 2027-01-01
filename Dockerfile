@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # No shell, no package manager: nothing in the image but the agent and CA
 # certificates. The agent runs as root because it needs the Docker socket,
 # which already is root-equivalent access to the host (see README, Security).
-FROM gcr.io/distroless/static-debian12
+FROM gcr.io/distroless/static-debian13
 COPY --from=build /out/shipwick-agent /usr/local/bin/shipwick-agent
 
 ENV SHIPWICK_LISTEN_ADDR=0.0.0.0:9000 \

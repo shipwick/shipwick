@@ -1,7 +1,7 @@
 # A service with a volume, a published port, a hook, a job and backups:
 # everything a database asks of the server, without a database.
 name: data
-image: alpine:3.22
+image: alpine:3.25
 command: ["sh", "-c", "date >> /data/started; exec nc -lk -p 5000 -e echo hello from data"]
 init: true
 volumes:

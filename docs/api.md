@@ -26,7 +26,7 @@ ones below it:
 |---|---|
 | `read` | See everything: `GET /server`, `/applications…`, `/deployments…`, logs, the log archive and its search, events, metrics, traffic and requests, jobs and their runs, volumes, the backups of an application, `/registries`, `/certificates`, `/standby` and `/standby/promotion`, `GET /metrics`, the names of `/secrets`; `DELETE /auth/session`, which ends the caller's own session |
 | `deploy` | And change what runs: `deploy`, `validate`, `redeploy`, `rollback`, `stop`, `start`, `run`, starting a job, sending an image or a static folder, taking and verifying a backup; `POST /applications` and `POST /validate`, which take a document that names its application; and `GET /applications/:name/config`, the document of what runs |
-| `admin` | And everything else: `DELETE /applications/:name`, the `/tokens` endpoints, setting and removing `/secrets`, `/registries` and `/certificates`, rotating the key, restoring, downloading and removing a backup, the backups of the agent's state, adopting backups, `/export`, `/import`, `/exports`, pulling to and promoting a standby, `GET /audit`, `GET /audit/export`, the `/access` endpoints |
+| `admin` | And everything else: `DELETE /applications/:name`, the `/tokens` endpoints, setting and removing `/secrets`, `/registries` and `/certificates`, rotating the key, checking the Cloudflare token, downloading and replacing the contents of a volume, removing the volume of a deleted application, restoring, downloading and removing a backup, the backups of the agent's state, adopting backups, `/export`, `/import`, `/exports`, pulling to and promoting a standby, `GET /audit`, `GET /audit/export`, the `/access` endpoints |
 
 A `deploy` token may be **limited to applications**. It then has the `deploy`
 row for the applications it names and the `read` row for everything. An
@@ -42,14 +42,14 @@ document is read. For another application the answer is `403 TOKEN_LIMITED`:
              "details": { "applications": ["my-api", "web"], "application": "worker" } } }
 ```
 
-An endpoint that takes `deploy` and is not about one application is refused
-to a limited token in the same way, without `application` in the details;
-there is none today. So is a document without a name that can be read — not
-YAML, no `name`, not a valid name — with the message `… and the document does
-not name an application`; a token that is not limited gets the
-`400 INVALID_CONFIG` of the document instead. The role is judged first: what takes `admin` is
-`403 FORBIDDEN` for a limited token as for any other `deploy` token. `read`
-and `admin` tokens cannot be limited.
+A document without a name that can be read — not YAML, no `name`, not a valid
+name — is refused to a limited token in the same way, without `application`
+in the details and with the message `… and the document does not name an
+application`; a token that is not limited gets the `400 INVALID_CONFIG` of
+the document instead. An endpoint that takes `deploy` and is not about one
+application would be refused to a limited token too. The role is judged
+first: what takes `admin` is `403 FORBIDDEN` for a limited token as for any
+other `deploy` token. `read` and `admin` tokens cannot be limited.
 
 There are two kinds of token. The **root token** is the one the agent is
 configured with — `SHIPWICK_AGENT_TOKEN`, or the one generated on first start.
@@ -86,13 +86,12 @@ address it listens on, the addresses of the containers the agent manages are
 refused, and with the control arrangement in place every address of the two
 application networks as well. Where applications can still reach the API —
 the agent listens on a network they are on — `GET /server` carries
-`open_to_applications: true`. A
-request that reaches the API through the proxy, at the API's hostname, comes
-from the proxy and is answered like any other.
+`open_to_applications: true`. A request that reaches the API through the
+proxy, at the API's hostname, comes from the proxy and is answered like any
+other.
 
-A valid token whose role does
-not cover the endpoint is `403 FORBIDDEN`, and `details` says which role it has
-and which the endpoint wants:
+A valid token whose role does not cover the endpoint is `403 FORBIDDEN`, and
+`details` says which role it has and which the endpoint wants:
 
 ```json
 { "error": { "code": "FORBIDDEN",
@@ -162,10 +161,10 @@ Failure — `details` is always an object:
 | HTTP | `code` | Meaning |
 |---|---|---|
 | 400 | `INVALID_REQUEST` | Malformed path or query parameter; body/URL name mismatch; invalid JSON, an unknown field or an invalid `image` in a redeploy or rollback body; a missing or invalid `command` in a run body; an image archive that is not sent as `application/x-tar`, or that does not carry exactly one image tagged `shipwick.local/<name>:<tag>`; a deploy.yaml with `build` but no `image`, or a redeploy of such an application with an image from elsewhere; a static upload that is not `application/x-tar`, holds no files, or holds anything but files and directories; a static `deploy` without `?static=`, or `?static=` on a container application, or one that is not `sha256:` followed by 64 hex characters; a redeploy of a static application with an `image`; a volume archive that is not sent as `application/x-tar`; a `layers` list of `images/missing` that is empty, longer than 256 or holds anything but diff IDs |
-| 400 | `INVALID_CONFIG` | deploy.yaml failed validation; `details.fields` lists **every** problem. Also returned when a hostname is already served by another application (as its domain, an alias or a redirect) or by the agent: one entry whose `field` names the offending line — `domain`, `aliases[0]`, `redirects[1]` — and whose `message` names the owner; and with field `publish[i].host` when a server port the configuration publishes is already published by another application, or is one the agent or the proxy listens on. By `redeploy` and `rollback` too, since a stored configuration's hostnames and ports may have been taken since. Also when an `env` value refers to a `${NAME}` that is not among the stored [secrets](#secrets): one entry per reference, `field` `env.<VARIABLE>`, `expected` the command that stores it. See [Paths and the proxy block](#paths-and-the-proxy-block) for what `path` and `proxy` add |
+| 400 | `INVALID_CONFIG` | deploy.yaml failed validation; `details.fields` lists **every** problem. Also returned when a hostname is already served by another application (as its domain, an alias or a redirect) or by the agent: one entry whose `field` names the offending line — `domain`, `aliases[0]`, `redirects[1]` — and whose `message` names the owner; and with field `publish[i].host` when a server port the configuration publishes is already published by another application, or is one the agent or the proxy listens on. By `redeploy` and `rollback` too, since a stored configuration's hostnames and ports may have been taken since. Also when an `env` value refers to a `${NAME}` that is not among the stored [secrets](#secrets): one entry per reference, `field` `env.<VARIABLE>`, `expected` the command that stores it. Also for a wildcard hostname (`*.example.com` as `domain` or an alias) that no certificate can be had for, because the agent has no DNS challenge configured and no supplied [certificate](#certificates) covers it: one entry on the field that names it, and `expected` says both ways out. See [Paths and the proxy block](#paths-and-the-proxy-block) for what `path` and `proxy` add |
 | 400 | `REGISTRY_LOGIN_FAILED` | A registry did not accept the credential of a `PUT /registries/:registry`, or could not be asked; `details: {registry, refused}`. Nothing was stored |
-| 400 | `INVALID_CONFIG` | Also for a wildcard hostname (`*.example.com` as `domain` or an alias) that no certificate can be had for: the agent has no DNS challenge configured and no supplied [certificate](#certificates) covers it. One entry on the field that names it; `expected` says both ways out |
 | 400 | `INVALID_CERTIFICATE` | The certificate or key in a `PUT /certificates/:hostname` cannot serve that hostname; `message` is a sentence that says why, see [Certificates](#certificates) |
+| 400 | `INVALID_EXPORT` | The body of an import is not an export, its passphrase does not match, it breaks off, or it uses a key of the configuration this agent does not know; the message then names the key and the version that wrote the export |
 | 401 | `UNAUTHORIZED` | Missing, wrong or revoked token |
 | 401 | `TOKEN_EXPIRED` | The token is a real one, past its `expires_at`; `details: {name, expired_at}` |
 | 401 | `SESSION_EXPIRED` | The session of a person who signed in is past its ten hours; `details: {name, expired_at}` |
@@ -192,28 +191,27 @@ Failure — `details` is always an object:
 | 409 | `BACKUP_NOT_USABLE` | A verification, a restore or a download was asked of a backup that failed, so nothing was kept of it; or of one whose files do not decrypt with the agent's passphrase. Also when backups or exports are asked of an agent that has no backup destination |
 | 409 | `NO_VOLUMES` | A backup was asked of an application without volumes |
 | 409 | `FOREIGN_BUCKET` | Backups were to be adopted from a bucket that, under the agent's prefix, another installation writes to |
-| 400 | `INVALID_EXPORT` | The body of an import is not an export, its passphrase does not match, it breaks off, or it uses a key of the configuration this agent does not know; the message then names the key and the version that wrote the export |
 | 409 | `IMPORT_IN_PROGRESS` | An import is running; a server takes one at a time |
 | 409 | `EXPORT_IN_PROGRESS` | An export to where backups go is being written already |
 | 409 | `STANDBY_NOT_CONFIGURED` | An import from the bucket was asked of an agent that has no bucket to read exports from |
 | 409 | `PROMOTION_IN_PROGRESS` | A promotion is running: a second one was asked for, or an import. `GET /standby/promotion` follows the one that runs |
 | 409 | `SIGN_IN_NOT_CONFIGURED` | A sign-in was asked of an agent without an OpenID Connect provider |
 | 409 | `BACKUPS_NOT_ENCRYPTED` | A backup of the agent's state was asked for and `SHIPWICK_BACKUP_PASSPHRASE` is not set; or an encrypted backup was asked for and the agent no longer has a passphrase |
-| 429 | `RATE_LIMITED` | A wrong token, after 20 authentications from this address failed within a minute; `Retry-After` says in how many seconds wrong tokens are answered `401` again. A valid token is never refused |
 | 409 | `CLOUDFLARE_NOT_CONFIGURED` | A check of the Cloudflare token was asked of an agent that has none (`SHIPWICK_CLOUDFLARE_API_TOKEN` is not set) |
+| 413 | `INVALID_REQUEST` | A body over its limit: a deploy.yaml larger than 64 KB; the body of a redeploy, a rollback, a run, a token or an access rule larger than 4 KB; a secret, registry, certificate or sign-in body larger than its limit; a volume archive larger than 10 GB; an image archive larger than 4 GB; a static folder larger than 512 MB |
+| 429 | `RATE_LIMITED` | A wrong token, after 20 authentications from this address failed within a minute; `Retry-After` says in how many seconds wrong tokens are answered `401` again. A valid token is never refused |
 | 429 | `CLOUDFLARE_CHECKED_RECENTLY` | The Cloudflare token was checked less than a minute ago, and a check writes a DNS record in every zone; `details: {checked_at, retry_after_seconds}`, `Retry-After` the same, and `GET /server` has the result of that check |
-| 413 | `INVALID_REQUEST` | A body over its limit: a `deploy` body (the deploy.yaml) larger than 64 KB; a redeploy or rollback body larger than 4 KB; a secret, registry, certificate or sign-in body larger than its limit; a volume archive larger than 10 GB; an image archive larger than 4 GB; a static folder larger than 512 MB |
+| 500 | `INTERNAL_ERROR` | Anything else; `message` carries the cause |
 | 502 | `SIGN_IN_UNAVAILABLE` | The sign-in provider could not be reached or used; `message` says what to change |
 | 503 | `RUNTIME_UNAVAILABLE` | Agent is shutting down; or, from 0.8, the Docker daemon does not answer — it is not running, or it took a question — about a container, the list of them, or the daemon itself — and said nothing for 15 seconds. `message` says which, and for Docker where to look; an agent before 0.8 answers `500 INTERNAL_ERROR` for a daemon that is down and does not answer at all for one that is silent |
 | 507 | `DISK_FULL` | The server's disk has no room for what the request writes: a record in the agent's database, an uploaded folder, an image. Nothing was changed, and the same request succeeds once there is room. An agent before 0.8 answers `500 INTERNAL_ERROR`, or `400 INVALID_REQUEST` for a folder |
-| 500 | `INTERNAL_ERROR` | Anything else; `message` carries the cause |
 
 ## Endpoints
 
 | Method | Path | Role | |
 |---|---|---|---|
 | `GET` | `/health` | — | Liveness. No token. `{status, version}` |
-| `GET` | `/server` | read | Host facts: `agent_version`, `hostname`, `os`, `kernel`, `architecture`, `docker_version`, `cpus`, `memory_bytes`, the counts `applications` and `containers`, `swap_bytes` (how much swap the server has; `0` is none, absent where the agent cannot tell), `unlimited_memory` (the names of the running applications without a memory limit; `[]` when there are none, absent from an agent before 0.8), `proxy: {enabled, reachable, error, routes, dns_challenge, plain_lookups, networks_missing}` (`dns_challenge`: certificates are obtained through a DNS record, so hostnames may be proxied by Cloudflare and may be wildcards; `plain_lookups`: present and `true` when the proxy is not Shipwick's image of this version, and finds replicas without keeping the last answer of a name lookup; `networks_missing`: the installation's networks the proxy's container is not attached to, such as `["shipwick-control"]`, looked at every 30 seconds — `[]` when it is on all of them, and absent from an agent before 0.9), `notifications: {webhook}`, `backups: {destination, encrypted, state_last_at, state_error}` (see [Backups the agent takes](#backups-the-agent-takes)), `token: {name, role, kind, applications, expires_at}` — the caller's own, see [Authentication](#authentication) — `sign_in: {configured, issuer, name_claim}`, `dashboard_url`: `https://<SHIPWICK_DASHBOARD_DOMAIN>`, or `""` when the dashboard has no hostname (an agent before 0.5 leaves the field out), `disk` and `alerts`, see [Alerts and disk](#alerts-and-disk), `log_archive`, see [The log archive](#the-log-archive), `network`, see [Network](#network), `update`, see [A newer release](#a-newer-release), and `open_to_applications`: present and `true` when the containers of applications can reach the API over the network, so that only the token keeps them out; absent otherwise, and from agents before 0.8, which never say (see [Authentication](#authentication)); `docker: {rootless, unenforced_limits, socket}`: whether the daemon runs as an ordinary user, which of `memory` and `cpu` it accepts as a limit and does not apply — an empty list where it applies both — and how the agent reaches the daemon: `socket` is `"proxy"` through the filtered socket of the installation's socket proxy, which is every installation the installer makes, or `"direct"` on the daemon's own socket, as with `compose.direct-socket.yml` or an agent installed from a package (read off the address the agent was given; absent from an agent older than 1.1, which is not a claim either way); the object is absent from an agent older than 0.8; `kernel_limits: {neighbour_table}`: `net.ipv4.neigh.default.gc_thresh3`, how many neighbours the kernel keeps before containers stop reaching each other — present only where the agent can read it, which is an agent installed as a process of the host (in a container the kernel does not show it), and never from an agent before 0.9; `cloudflare: {checked_at, ok, address, zones, problems}`: what the agent found out about its Cloudflare token when it last checked, see [Cloudflare token](#cloudflare-token); absent without a token, before the first check has finished, and from an agent older than 0.9 |
+| `GET` | `/server` | read | The server and the agent: versions, resources, proxy, Docker, backups, disk, alerts, and who the caller is, see [The server](#the-server) |
 | `GET` | `/applications` | read | Summaries of all applications; each with `domain` and, when it serves only a part of it, `path`, and with `certificate_problem`, `alert_count` and `alert_severity`, see [Application status](#application-status) |
 | `GET` | `/applications/:name` | read | Detail: status, active spec (env values, basic-auth passwords and `logging.options.splunk-token` masked), containers, and the [certificate](#certificate-status) of each hostname |
 | `POST` | `/applications/:name/deploy` | deploy | Start a deployment → `202`. A static application adds `?static=<digest>`, see [Static folders](#static-folders); `?plain=` names the env values written in plain sight, see [Deploying](#deploying) |
@@ -223,8 +221,8 @@ Failure — `details` is always an object:
 | `GET` | `/applications/:name/config?escape=false` | deploy | The deploy.yaml that describes what the application runs, with references to stored secrets and values deployed as plain kept and other secret values masked, see [The document of what runs](#the-document-of-what-runs) |
 | `POST` | `/applications/:name/redeploy` | deploy | Deploy the active configuration again; optional body `{"image": "…"}` → `202` |
 | `POST` | `/applications/:name/rollback` | deploy | Deploy the configuration of an earlier successful deployment; optional body `{"deployment_id": 12}`, default: the most recent one → `202` |
-| `POST` | `/applications/:name/stop` | deploy | Stop all replicas; the app stays stopped |
-| `POST` | `/applications/:name/start` | deploy | Start a stopped app |
+| `POST` | `/applications/:name/stop` | deploy | Stop all replicas; the application stays stopped → `200` with its detail |
+| `POST` | `/applications/:name/start` | deploy | Start a stopped application → `200` with its detail |
 | `DELETE` | `/applications/:name` | admin | Remove containers **and history** → `204` |
 | `GET` | `/applications/:name/logs?tail=100` | read | Last lines across replicas, merged by time (max 5000) |
 | `GET` | `/applications/:name/logs?follow=true&tail=100&since=` | read | Live stream, with a heartbeat while it is quiet; `since` takes it up from a time, see [Following logs](#following-logs) |
@@ -241,7 +239,7 @@ Failure — `details` is always an object:
 | `DELETE` | `/tokens/:name` | admin | Revoke a token → `204` |
 | `PUT` | `/tokens/:name` | admin | Change the applications a token is limited to, its expiry, or both; the role and the value stay → the token |
 | `GET` | `/audit?application=&actor=&actor_kind=&action=&outcome=&since=&limit=50&before=` | admin | Who changed what, newest first (max 500), see [Audit trail](#audit-trail) |
-| `GET` | `/audit/export?format=csv|json&…` | admin | Everything that matches the same filters, streamed as CSV or as one JSON object per line; itself recorded |
+| `GET` | `/audit/export?format=csv\|json&…` | admin | Everything that matches the same filters, streamed as CSV or as one JSON object per line; itself recorded |
 | `GET` | `/auth` | — | Whether people can sign in, and what an authorization request needs. No token, see [Signing in](#signing-in) |
 | `POST` | `/auth/exchange` | — | Turn the code the provider sent the browser back with into a session. No token; body `{"code", "code_verifier", "nonce", "redirect_uri"}` |
 | `DELETE` | `/auth/session` | read | Forget the session the request is made with → `204` |
@@ -303,6 +301,55 @@ that is where a scraper looks; it needs the `read` role and answers in the
 Prometheus text format, not in the envelope: see
 [Prometheus metrics](#prometheus-metrics).
 
+### The server
+
+`GET /server` is one object:
+
+| Field | What it is |
+|---|---|
+| `agent_version`, `hostname`, `os`, `kernel`, `architecture`, `docker_version`, `cpus`, `memory_bytes` | Facts of the host and the agent |
+| `applications`, `containers` | How many applications there are, and how many of Shipwick's containers are running |
+| `swap_bytes` | How much swap the server has; `0` is none, absent where the agent cannot tell |
+| `unlimited_memory` | The names of the running applications without a memory limit; `[]` when there are none, absent from an agent before 0.8 |
+| `proxy` | `{enabled, reachable, error, routes, dns_challenge, plain_lookups, networks_missing}`, see below |
+| `docker` | `{rootless, unenforced_limits, socket}`, see below; absent from an agent before 0.8 |
+| `kernel_limits` | `{neighbour_table}`: `net.ipv4.neigh.default.gc_thresh3`, how many neighbours the kernel keeps before containers stop reaching each other. Present only where the agent can read it, which is an agent installed as a process of the host (in a container the kernel does not show it), and never from an agent before 0.9 |
+| `notifications` | `{webhook}` |
+| `backups` | `{destination, encrypted, state_last_at, state_error}`, see [Backups the agent takes](#backups-the-agent-takes) |
+| `token` | `{name, role, kind, applications, expires_at}`: the caller's own, see [Authentication](#authentication) |
+| `sign_in` | `{configured, issuer, name_claim}`, see [Authentication](#authentication) |
+| `dashboard_url` | `https://<SHIPWICK_DASHBOARD_DOMAIN>`, or `""` when the dashboard has no hostname; absent from an agent before 0.5 |
+| `disk`, `alerts` | See [Alerts and disk](#alerts-and-disk) |
+| `log_archive` | See [The log archive](#the-log-archive) |
+| `network` | See [Network](#network) |
+| `update` | See [A newer release](#a-newer-release) |
+| `cloudflare` | `{checked_at, ok, address, zones, problems}`: what the last check of the Cloudflare token found, see [Cloudflare token](#cloudflare-token). Absent without a token, before the first check has finished, and from an agent before 0.9 |
+| `open_to_applications` | Present and `true` when the containers of applications can reach the API over the network, so that only the token keeps them out, see [Authentication](#authentication). Absent otherwise, and from an agent before 0.8, which never says |
+
+In `proxy`:
+
+- `dns_challenge` is true when certificates are obtained through a DNS record,
+  so that hostnames may be proxied by Cloudflare and may be wildcards.
+- `plain_lookups` is present and `true` when the proxy is not Shipwick's image
+  of this version, and finds replicas without keeping the last answer of a
+  name lookup.
+- `networks_missing` lists the installation's networks the proxy's container
+  is not attached to, such as `["shipwick-control"]`, looked at every 30
+  seconds. It is `[]` when the proxy is on all of them, and absent from an
+  agent before 0.9.
+
+In `docker`:
+
+- `rootless` says whether the daemon runs as an ordinary user.
+- `unenforced_limits` names which of `memory` and `cpu` the daemon accepts as
+  a limit and does not apply; `[]` where it applies both.
+- `socket` is how the agent reaches the daemon, read off the address it was
+  given: `"proxy"` through the filtered socket of the installation's socket
+  proxy, which is every installation the installer makes, or `"direct"` on
+  the daemon's own socket, as with `compose.direct-socket.yml` or an agent
+  installed from a package. It is absent from an agent before 1.1, which is
+  not a claim either way.
+
 ### Deploying
 
 The body **is** the deploy.yaml document. JSON is accepted as well.
@@ -352,8 +399,9 @@ The deployment runs in the background. **Poll `GET /deployments/7` until
 `completed_at` is non-null**, then read `status` and `error`: `ACTIVE` is the
 only success. `FAILED` means nothing of the previous version was lost;
 `ROLLED_BACK` means part of it had already been replaced and was restored —
-`error` says why the deployment failed in both cases. Do not stop at the first `ACTIVE`: the engine may still be retiring the
-old version, and a new operation would get `409` until `completed_at` appears.
+`error` says why the deployment failed in both cases. Do not stop at the first
+`ACTIVE`: the engine may still be retiring the old version, and a new
+operation would get `409` until `completed_at` appears.
 A deployment that ended while the agent's database could not be written —
 its disk is full — keeps the status of its last successful write and no
 `completed_at` until the database takes writes again. It is completed then,
@@ -705,10 +753,12 @@ curl -X POST …/applications/my-api/rollback -d '{"deployment_id": 12}'
 
 The body is optional; unknown fields are rejected (a typo such as `"imgae"`
 must not quietly redeploy the old image). Every `Deployment` carries
-`kind` — `deploy`, `redeploy` or `rollback` — and, for the latter two,
-`source_deployment_id`: the deployment whose configuration it re-used. It also
-carries `by`: the name of the token that started it (`"root"` for the agent's
-own token); the field is absent on deployments made before tokens had names.
+`kind` — `deploy`, `redeploy` or `rollback`, and `import` or `standby` for
+one an [import](#export-import-and-the-standby) made — and, for a redeploy or
+rollback, `source_deployment_id`: the deployment whose configuration it
+re-used. It also carries `by`: the name of the token that started it
+(`"root"` for the agent's own token); the field is absent on deployments made
+before tokens had names.
 
 A rollback's `deployment_id` is the deployment's `id`, not its per-application
 `sequence`. Omitted or `0`, the target is the most recent `SUPERSEDED`
@@ -1047,8 +1097,9 @@ cut short of `Content-Length` when it shows later.
 `verify`, `restore` and the archive refuse a backup that failed with `409
 BACKUP_NOT_USABLE`; they and `DELETE` refuse one that is still running, or
 being verified or restored, with `409 BACKUP_BUSY`. `DELETE` removes the
-backup's files from the directory and the bucket, then its record. A failed backup adds an event of `type: "backup"` to
-the application's feed and is sent to the webhook as `backup.failed`; a
+backup's files from the directory and the bucket, then its record. A failed
+backup adds an event of `type: "backup"` to the application's feed, and a
+scheduled one that fails is also sent to the webhook as `backup.failed`; a
 verification adds an event either way.
 
 **The agent's own state** — its database and the key that encrypts the secrets
@@ -1143,11 +1194,11 @@ application/octet-stream` and `Content-Disposition: attachment;
 filename="shipwick-export-<time>.swexport"`, sent chunked: the length is not
 known beforehand. What fails before the first byte is an ordinary error — an
 application that is being deployed when the export begins is `409
-DEPLOYMENT_IN_PROGRESS`, with its name in the message. What fails later ends the body without the file's last
-chunk, so that it does not decrypt, and says why in the trailer
-`X-Shipwick-Export-Error`. A client should read what it received to its end
-with the passphrase before calling it an export. Nothing is written on the
-server, and the passphrase is not kept.
+DEPLOYMENT_IN_PROGRESS`, with its name in the message. What fails later ends
+the body without the file's last chunk, so that it does not decrypt, and says
+why in the trailer `X-Shipwick-Export-Error`. A client should read what it
+received to its end with the passphrase before calling it an export. Nothing
+is written on the server, and the passphrase is not kept.
 
 **`POST /import?stopped=false&overwrite=false`** takes an export as the body
 (`Content-Type: application/octet-stream`) and its passphrase in the header
@@ -1202,10 +1253,10 @@ match, or the file breaks off; what had been imported until then stays, and
 `GET /import` shows it. Also when the export, written by a newer agent,
 names a key of the configuration this agent does not know (`requires` in
 its manifest, from 0.9 on): it is refused before anything is taken in, and
-the message names the key and the version that wrote the export. `409
-IMPORT_IN_PROGRESS`: a server takes one import
-at a time. `409 PROMOTION_IN_PROGRESS`: nothing is imported into a server
-while it is being promoted.
+the message names the key and the version that wrote the export.
+`409 IMPORT_IN_PROGRESS`: a server takes one import at a time.
+`409 PROMOTION_IN_PROGRESS`: nothing is imported into a server while it is
+being promoted.
 
 **`GET /import`** is the import that is running, or ran last, in the same
 shape: poll it from a second connection to follow an upload. `404 NOT_FOUND`
@@ -1368,12 +1419,12 @@ the whole archive.
 image, and a deployment whose local image is not on the server — pruned, or a
 rollback to a version this server was never sent — fails with `… is not on
 this server; it was built on a developer's machine — run shipwick deploy from
-the project again`. An image under `shipwick.local` belongs to the application its tag
-names: `shipwick.local/<other>:<tag>` in another application's document is
-`400 INVALID_CONFIG` on `image`, and the same image given to `redeploy` is
-`400 INVALID_REQUEST`; both name the owner. Local images are pruned like any other. A redeploy of
-such an application with an `image` from elsewhere is `400 INVALID_REQUEST`;
-without one, it keeps the image it has.
+the project again`. An image under `shipwick.local` belongs to the application
+its tag names: `shipwick.local/<other>:<tag>` in another application's
+document is `400 INVALID_CONFIG` on `image`, and the same image given to
+`redeploy` is `400 INVALID_REQUEST`; both name the owner. Local images are
+pruned like any other. A redeploy of such an application with an `image` from
+elsewhere is `400 INVALID_REQUEST`; without one, it keeps the image it has.
 
 ```bash
 docker save shipwick.local/my-api:20260927-153000-a1b2 \
@@ -1408,9 +1459,10 @@ without an `index.html` fails the deployment: `FAILED: the folder has no
 index.html…`. With `static: {dir, fallback}` the agent looks for that file
 too — `Found 200.html, the fallback page`, or `FAILED: the folder has no
 200.html, which static.fallback names…` — and the proxy answers every path
-that names no file with it, status 200. A digest the agent has no upload for is `404 NOT_FOUND` before
-anything is recorded; one that is not `sha256:` followed by 64 hex characters,
-and a static deploy.yaml without `?static=`, are `400 INVALID_REQUEST`.
+that names no file with it, status 200. A digest the agent has no upload for
+is `404 NOT_FOUND` before anything is recorded; one that is not `sha256:`
+followed by 64 hex characters, and a static deploy.yaml without `?static=`,
+are `400 INVALID_REQUEST`.
 
 Redeploy and rollback need no upload — a redeploy that names an `image` is
 `400 INVALID_REQUEST`, a folder has none: the proxy keeps the folder of the
@@ -1435,6 +1487,7 @@ status is `HEALTHY` while the deployment is active and `STOPPED` after `stop`,
 which makes the domain answer `503` until `start`. Logs, metrics, jobs,
 `run` and metrics history answer `409 STATIC_APPLICATION`; `volumes` is an
 empty list.
+
 ### Volumes of deleted applications
 
 `DELETE /applications/:name` keeps the application's volumes. `GET /volumes`
@@ -1477,19 +1530,19 @@ that no volume carries is `404 NOT_FOUND`.
 `replicas` is `{desired, running, healthy}`. A replica is **healthy** when it
 runs and is not failing its health check; without a `health` block, `healthy`
 equals `running`. For a static application (`static: true`) all three are
-zero: the proxy serves it, and there is nothing to count. **During a rollout** the numbers describe the replicas that
-are serving right now — a mix of the old and the new version — and `desired` is
-the capacity the rollout maintains (the smaller of the two replica counts), so
-an application being upgraded reads `HEALTHY`, not `DEGRADED`. `containers`
-lists every container of the application, of both versions, each with its
-`deployment_id`.
+zero: the proxy serves it, and there is nothing to count. **During a rollout**
+the numbers describe the replicas that are serving right now — a mix of the
+old and the new version — and `desired` is the capacity the rollout maintains
+(the smaller of the two replica counts), so an application being upgraded
+reads `HEALTHY`, not `DEGRADED`. `containers` lists every container of the
+application, of both versions, each with its `deployment_id`.
 
 Every application, in the list and on its own, says whether it wants a look:
 
 ```json
 { "name": "my-api", "status": "HEALTHY", "…": "…",
   "certificate_problem": { "hostname": "www.example.com", "status": "waiting_for_dns",
-    "message": "does not resolve yet; create an A record for it that points to 203.0.113.10" },
+    "message": "does not resolve yet; add an A record: www.example.com → 203.0.113.10 (DNS only, not proxied)" },
   "alert_count": 2, "alert_severity": "critical" }
 ```
 
@@ -1531,13 +1584,21 @@ the running commentary of the supervisor and of stop/start:
   "message": "Replica 2 exited with code 137; restarting in 2s", "created_at": "2026-03-01T10:00:00Z" }
 ```
 
-`type` is `supervisor`, `app`, `job` (a scheduled job or one-off command
-that failed or timed out), `alert` (an alert about the application raised or
-cleared, see [Alerts and disk](#alerts-and-disk)) or `backup` (a backup of it
-that failed, see [Backups the agent takes](#backups-the-agent-takes));
-`level` is `info`, `warn` or `error`. Only the
-newest 500 per application are kept. A stop or start made with a token other
-than root names it: `Application stopped by ci`.
+`level` is `info`, `warn` or `error`, and `type` is one of:
+
+- `supervisor`: a crash, a restart or a change of health.
+- `app`: a stop or start, a volume restored from an archive, news of a
+  hostname's DNS or [certificate](#certificate-status), or a container that
+  did not exit in time when it was stopped or replaced and was killed.
+- `job`: a scheduled job or one-off command that failed or timed out.
+- `alert`: an alert about the application raised or cleared, see
+  [Alerts and disk](#alerts-and-disk).
+- `backup`: a backup of it that failed, the result of a verification, or the
+  stop and start around a backup, see
+  [Backups the agent takes](#backups-the-agent-takes).
+
+Only the newest 500 per application are kept. A stop or start made with a
+token other than root names it: `Application stopped by ci`.
 
 ### Tokens
 
@@ -1568,8 +1629,9 @@ curl -X POST …/tokens -d '{"name": "ci", "role": "deploy",
 not exist yet; with another role it is `400`. The answer carries them sorted,
 each once. `expires_at` is an RFC 3339 time in the future, after which the
 token is `401 TOKEN_EXPIRED`; a time that has passed is `400`. Both can be
-changed later with `PUT /tokens/:name`, below. An agent before 0.6 answers a request with either field
-`400 INVALID_REQUEST`, `unknown field`, and creates nothing.
+changed later with `PUT /tokens/:name`, below. An agent before 0.6 answers a
+request with either field `400 INVALID_REQUEST`, `unknown field`, and creates
+nothing.
 
 `token` is shown here and never again: the agent stores its SHA-256 and
 nothing else. Values are 32 random bytes in unpadded base64url behind the
@@ -1870,10 +1932,10 @@ rules only.
 
 The most specific kind that matches decides, and the others are not looked
 at: the rule for the name, else the rule for the address, else the rules
-for the person's groups, else the rule for the domain. A rule for an address can therefore give one person
-less than their group has. Of several groups the highest role counts; where
-that is `deploy`, a group without `applications` lifts the limit, and the
-lists of the others add up. Nobody without a matching rule gets in.
+for the person's groups, else the rule for the domain. A rule for an address
+can therefore give one person less than their group has. Of several groups
+the highest role counts; where that is `deploy`, a group without
+`applications` lifts the limit, and the lists of the others add up. Nobody without a matching rule gets in.
 
 `POST /access/rules` with `{"kind", "subject", "role", "applications"?}`
 creates the rule → `201`, or replaces the one with the same kind and subject
@@ -2489,23 +2551,31 @@ and what to look at — and `detail`, the proxy's own words, trimmed. It is
 present with any `status`: with `obtaining` the `message` ends with the
 reason, with `ok` or `expiring` it means the renewal is failing. It is absent
 while the proxy logged nothing since the certificate last arrived, and from
-an agent older than 0.9. The reasons the agent writes: `Let's Encrypt could
-not connect to the server on port 443 (tls-alpn-01): a firewall in front of
-it?` (`connection`, port 80 for `http-01`); `the DNS record for the challenge
-could not be created: …` with the sentence of the [Cloudflare
-token](#cloudflare-token) check when it found something, otherwise with
-Cloudflare's answer as the proxy quoted it; `the DNS record for the challenge
-was created but did not become visible in time: …`; `Let's Encrypt did not
-find the DNS record for the challenge (dns-01): …`; `Let's Encrypt found the
-wrong TXT record for the challenge (dns-01): …`; `Let's Encrypt could not look
-up the hostname (http-01): …`; `Let's Encrypt was answered by something other
-than this server (tls-alpn-01): …`; `Let's Encrypt refuses for now, its rate
-limit is reached: …; it lifts within the hour`; `Let's Encrypt refused
-(<problem>): …` for any other problem the authority names; `the certificate
-authority offers no challenge the proxy can solve: …`; and `Let's Encrypt
-did not issue it: …` for anything else, with `the certificate
-authority` in place of the name when `SHIPWICK_ACME_DIRECTORY` is set. The
-application's events record each new reason once, as a warning.
+an agent older than 0.9. The application's events record each new reason once,
+as a warning. The reasons the agent writes:
+
+- `Let's Encrypt could not connect to the server on port 443 (tls-alpn-01): a
+  firewall in front of it?` — port 80 for `http-01`.
+- `the DNS record for the challenge could not be created: …`, with the
+  sentence of the [Cloudflare token](#cloudflare-token) check when it found
+  something, otherwise with Cloudflare's answer as the proxy quoted it.
+- `the DNS record for the challenge was created but did not become visible in
+  time: …`
+- `Let's Encrypt did not find the DNS record for the challenge (dns-01): …`
+- `Let's Encrypt found the wrong TXT record for the challenge (dns-01): …`
+- `Let's Encrypt could not look up the hostname (http-01): …`
+- `Let's Encrypt was answered by something other than this server
+  (tls-alpn-01): …`
+- `Let's Encrypt refuses for now, its rate limit is reached: …; it lifts
+  within the hour`
+- `Let's Encrypt refused (<problem>): …`, for any other problem the authority
+  names.
+- `the certificate authority offers no challenge the proxy can solve: …`
+- `Let's Encrypt did not issue it: …`, for anything else.
+
+The name is that of the authority that refused: `ZeroSSL` when it was that
+one, and `the certificate authority` for one the agent has no name for, such
+as your own in `SHIPWICK_ACME_DIRECTORY`.
 
 ### Cloudflare token
 
@@ -2526,7 +2596,7 @@ once when it starts. `200`:
 { "data": {
   "checked_at": "2026-10-11T09:00:00Z",
   "ok": false,
-  "address": "2a01:4f8:1c1b:5e07::1",
+  "address": "2001:db8::10",
   "zones": [ { "name": "example.com", "dns_edit": true },
              { "name": "shipwick.com", "dns_edit": false } ],
   "problems": [ "the token cannot edit DNS records of shipwick.com: it needs Zone → DNS → Edit (DNS Settings, DNS Firewall and DNS Views are other permissions)" ]
@@ -2538,17 +2608,26 @@ can edit the DNS records of every zone it sees; `problems` is then empty.
 `address` is the address Cloudflare saw the check come from — the one an IP
 filter on the token has to name — or `""` when it could not be learned.
 `problems` are sentences a person acts on, one per thing that is wrong:
-`Cloudflare refuses the token from this server's address 2a01:…: an IP
-filter on the token must name that address, or the token is not valid
-(Cloudflare answered HTTP 403, code 10000: Authentication error)` — the two
-cannot be told apart from Cloudflare's answer; `the token is not valid (…)`;
-`the token is disabled: …`; `the token cannot list zones: it needs Zone →
-Zone → Read (…)`; `no zone is visible to the token: …`; the one above for a
-zone it cannot edit; `the check record _shipwick-check.<zone> was created
-and could not be removed: delete that TXT record by hand (…)`; `Cloudflare's
-API could not be reached from this server: …`; and `the token sees more than
-50 zones, and only those were checked: …`. Nothing of the token itself is in
-the result, in the log or in any error.
+
+- `Cloudflare refuses the token from this server's address 2a01:…: an IP
+  filter on the token must name that address, or the token is not valid
+  (Cloudflare answered HTTP 403, code 10000: Authentication error)` — the two
+  cannot be told apart from Cloudflare's answer.
+- `the token is not valid (…)`
+- `the token is disabled: …`
+- `the token cannot list zones: it needs Zone → Zone → Read (…)`
+- `no zone is visible to the token: …`
+- `the token cannot edit DNS records of <zone>: …`, as above.
+- `the DNS records of <zone> could not be checked: Cloudflare's API could not
+  be reached: …`
+- `a DNS record could not be created in <zone> (…)`, when Cloudflare refuses
+  for another reason.
+- `the check record _shipwick-check.<zone> was created and could not be
+  removed: delete that TXT record by hand (…)`
+- `Cloudflare's API could not be reached from this server: …`
+- `the token sees more than 50 zones, and only those were checked: …`
+
+Nothing of the token itself is in the result, in the log or in any error.
 
 The same result is `cloudflare` in `GET /server`. A check writes, so the
 agent refuses one within a minute of the last with
@@ -2596,9 +2675,9 @@ to poll until `finished_at` is set. `/jobs/:job/run` refuses with
 `409 JOB_ALREADY_RUNNING` while an earlier run of that job is still going — the
 schedule skips such firings too; one-off commands are independent of one
 another. The `command` of a run body is validated like one in deploy.yaml:
-a non-empty array of at most 256 strings, each at most 4 KB, and never a
-shell string. A failed or timed-out run adds an event of `type: "job"` to the
-application's feed; a successful one records nothing.
+a non-empty array of at most 256 strings, and never a shell string; the body
+as a whole is at most 4 KB. A failed or timed-out run adds an event of
+`type: "job"` to the application's feed; a successful one records nothing.
 
 ### Log tail semantics
 

@@ -1,6 +1,6 @@
 # Two replicas behind the proxy, with limits: a rollout and a rollback.
 name: web
-image: traefik/whoami:v1.11
+image: traefik/whoami:v1.12
 port: 80
 domain: hello.localhost
 replicas: 2

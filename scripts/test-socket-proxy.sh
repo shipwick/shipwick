@@ -86,16 +86,16 @@ refuses update --memory 1g shipwick-caddy-1
 refuses commit shipwick-caddy-1 copy
 refuses network rm shipwick-services
 refuses system prune -f
-refuses create -v /:/host alpine:3.22
-refuses create --mount type=bind,src=/etc,dst=/host alpine:3.22
-refuses create --volumes-from shipwick-agent-1 alpine:3.22
+refuses create -v /:/host alpine:3.25
+refuses create --mount type=bind,src=/etc,dst=/host alpine:3.25
+refuses create --volumes-from shipwick-agent-1 alpine:3.25
 refuses volume create -o type=none -o o=bind -o device=/ host-root
 
 say "what it does not refuse"
-in_daemon docker pull -q alpine:3.22 >/dev/null
+in_daemon docker pull -q alpine:3.25 >/dev/null
 for flags in "--privileged" "--pid=host --cap-add SYS_ADMIN" "--device /dev/null:/dev/host-device"; do
     # shellcheck disable=SC2086 # several flags in one entry
-    id=$(in_daemon docker -H "$socket" create $flags alpine:3.22) || die "docker create $flags was refused: the handbook says it is not"
+    id=$(in_daemon docker -H "$socket" create $flags alpine:3.25) || die "docker create $flags was refused: the handbook says it is not"
     in_daemon docker -H "$socket" rm "$id" >/dev/null
     echo "accepted: docker create $flags"
 done
